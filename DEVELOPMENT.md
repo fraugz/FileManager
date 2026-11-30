@@ -20,6 +20,7 @@ This document contains technical information for developers working on FileManag
 - **Platform:** Android
 - **Build:** Gradle (Android Application plugin)
 - **UI:** AppCompat, RecyclerView, SwipeRefreshLayout
+- **Libraries:** RE2/J (regular expressions in search)
 - **Min SDK:** 30 (Android 11)
 - **Target SDK:** 34
 - **Namespace/ApplicationId:** com.fraugz.filemanager
@@ -62,6 +63,32 @@ app/
 - Sorted by name, an initial is useless when many files start the same way (`IMG_…`, `Screenshot_…`, `20261114-…`). When more than 30 consecutive rows share a start, `NameLabels` skips it and labels them by what changes next: the date written in the name (`yyyyMMdd` or `yyyy-MM-dd`, shown like in Recents) or, failing that, the first differing characters. A text label always starts with the name's own beginning, so it never looks like another initial: the whole start when it is short (`La ciudad` → `LA C`), otherwise the initial, an ellipsis and what changes (`Factura_Enero` → `F…E`, `informe_137` → `I…13`). Shorter runs keep the initial.
 - Dragging jumps through the list without laying out every intermediate item. The handle is hidden for empty lists and lists that fit on screen.
 - Handle drags suppress pull-to-refresh and horizontal tab switching; normal gestures and selection remain available outside the handle.
+
+### Navigation
+
+- Going back to a folder returns its list to where it was (first visible row and its offset are kept with each back-stack entry).
+- Reloading the folder on screen (after a delete, a rename, a paste, a new folder) keeps the list in place. A new sort order starts from the top.
+- While search results are shown the title reads "Results". Going back from a folder opened from the results returns to the results, as they were left and without searching again (the back stack keeps the query, the mode, the result list and its position; results that no longer exist are dropped). Closing the search returns the folder's list to where it was before the search.
+- A delete, rename or paste made from the results reloads the folder, so it leaves the results.
+- The position is applied when the folder has finished loading; touching the screen while it loads cancels it.
+
+### USB Drives and SD Cards
+
+- Connected drives are found with `StorageManager.getStorageVolumes()` (`StorageVolumes`), not by looking at folders: a USB drive is mounted under `/mnt/media_rw/<id>`, whose parent the app cannot list.
+- While a drive is connected, a row with its name and free space is shown at the top of the internal storage. Tapping it opens the drive; back returns to where the user was. Inside a drive the breadcrumb starts with the drive's name.
+- The app is offered when **Explore** is tapped in the system notification of a drive (an `ACTION_VIEW` request of type `vnd.android.document/root`), and opens that drive.
+- Files on a drive are opened and shared through the `root-path` entries of `file_paths.xml`.
+- Deleting on a drive is always permanent, after the usual warning: the trash is in the phone, so moving an item there would copy it to the phone.
+- When the drive on screen is ejected or pulled out, the app goes back to the internal storage and says so. The list of drives is refreshed on `StorageVolumeCallback`, on `ACTION_USB_DEVICE_DETACHED` (a drive pulled out without ejecting reports no change of state) and whenever the app comes to the screen.
+
+### Search
+
+- Storage searches the current folder and its subfolders; Recents filters its list. Both match against the item name, ignoring case.
+- The search runs only when the magnifier button or the keyboard's search key is pressed, not while typing. Clearing the text restores the full list.
+- The search bar has three buttons: the magnifier, `.*` (switches between plain text and regular expressions; shown filled when on, and the choice is remembered) and (i), which opens a short guide.
+- While the search field is open and empty, the last 10 searches are listed under it (`SearchHistory`), most recent first. Tapping one runs it; its X removes it from the list. Only the text is kept: it runs in the mode that is on. Searching again for the same text moves it to the top.
+- Expressions run on RE2/J (`SearchMatcher`), not on `java.util.regex`: the platform engine can spend minutes on one name with expressions such as `(a+)+$`. RE2/J takes time proportional to the name's length and rejects expressions too large to compile. It does not support backreferences or lookaround.
+- Expressions are compiled and applied on a background thread, so the UI stays responsive. An invalid expression shows "Invalid regex" in the search bar and leaves the list as it was.
 
 ### Default Apps
 
@@ -113,6 +140,9 @@ app/
 
 - **Rename** with extension control (full filename or name-only), without forced pre-selection in the input.
 - **Multi-selection actions:** copy, move, share, and send to trash.
+- **Sharing folders:** when the selection includes a folder, the app asks for a name and packs the whole selection into one ZIP (`FolderZipper`), with progress and cancel, then shares it. The ZIP is written to the app cache (`shared_zips`). The app cannot know when the receiving app has finished reading it, so on returning it asks whether to keep the ZIP (moved next to the original folder) or delete it. A ZIP left unanswered is removed after one hour, on the next app start or the next share.
+- **ZIP files:** tapping a ZIP opens a preview (`ZipActivity`) that can be browsed by its folders, with a single action: **Extract to** followed by the full destination, which is always a new folder next to the ZIP, named after it. Inside a folder of the ZIP, only that folder is extracted, and the new folder takes its name instead of the ZIP's. The label shows the name the new folder will really get, numbered when it is taken. Tapping a file inside the ZIP opens it as a file in a folder would open: only that file is unpacked, into the app cache (`zip_opened`, removed after one hour), and it is opened with the app set for its type, or the one the system offers. It is opened read-only: what another app changes in that copy does not reach the ZIP. A ZIP inside the ZIP opens its own preview, from which it can be extracted to a place chosen afterwards. Extraction (`ZipExtractor`) never replaces anything: an item whose name is taken gets a numbered name. It shows progress, can be cancelled, and removes what it wrote if it is cancelled or fails. Entries that point outside the destination are refused, password-protected ZIPs are reported as not supported, and names from old Windows ZIPs (DOS code page) are read correctly. Only ZIP is supported.
+- **ZIPs from other apps:** the app is offered in "Open with…" for ZIP files and for generic files (`application/octet-stream`), because some apps hand ZIPs over without saying what they are. The ZIP is copied to the app cache (`incoming_zips`, kept 24 hours at most) and previewed; its button reads **Extract "name" to…** and leaves it waiting in the bottom bar until **Extract** is tapped in the folder wanted, where the new folder is created. A generic file that is not a ZIP is offered to be saved with **Save here**. Other file types are not registered: the app has nothing to open them with.
 - Selection action bar includes a direct **Set default app** action when exactly one file is selected.
 - **Rich previews** with cache: image thumbnails, video frames, embedded audio covers, APK icons, and fallback to configured app icon for types without preview.
 - Long filenames are shown in as many lines as needed in Files and Recents.
@@ -126,10 +156,10 @@ Visible actions in the bottom bar depend on the active tab and what is selected.
 | Selection | Send | Open | Play | Pin/Unpin | Move | Copy | Delete | Rename | Info |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 file | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 1 folder | — | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 1 folder | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | N files (all media) | ✓ | — | ✓ | — | ✓ | ✓ | ✓ | — | — |
 | N files | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
-| N folders | — | — | — | ✓ | ✓ | ✓ | ✓ | — | — |
+| N folders | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | — | — |
 | Mixed files and folders | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
 
 **Recents**
@@ -137,10 +167,10 @@ Visible actions in the bottom bar depend on the active tab and what is selected.
 | Selection | Send | Play | Locate | Move | Copy | Delete | Rename | Pin/Unpin |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 file | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 1 folder | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 1 folder | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | N files (all media) | ✓ | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
 | N files | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
-| N folders | — | — | — | ✓ | ✓ | ✓ | — | ✓ |
+| N folders | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
 
 **Trash**
 
@@ -195,6 +225,7 @@ Visible actions in the bottom bar depend on the active tab and what is selected.
 - **v1.3.2:** Critical fix: files now move to app trash instead of being deleted directly. Fixed multi-selection also deleting permanently. Multi-selection in Trash screen (long-press to select, tap to toggle, batch Restore/Delete actions). Trash thumbnails now use original filename for media type detection. Visited folders now appear in Recents sorted by last access.
 - **v1.3.3:** System trash now detected via MediaStore query (same approach as Google Photos), fixing items missing from the Trash screen. Folder item counts now include both system and app trash. Only pinned folders appear in Recents automatically; non-pinned folders are no longer added on scan. Trash icon visible in both Storage and Recents tabs. New once-a-day update checker dialog.
 - **v1.3.4:** App registered as ACTION_VIEW handler — appears in "Open with…" from any app; the opened file is added to Recents and the browser navigates to its parent folder. App registered as ACTION_GET_CONTENT handler — appears as a file picker when other apps request an attachment or upload (messaging, email, cloud storage, etc.); selecting a file returns its URI to the caller via setResult and closes the app. Recents auto-discovery and MediaStore background scan removed (deprecated); only manually opened or pinned items appear. Re-opening a file already in Recents updates its access timestamp without changing its position (new RecentManager.touch()).- **v1.3.5:** Recents auto-discovery restored via a single `MediaStore.Files` query — no hardcoded paths; covers images, video, audio, documents (MEDIA_TYPE_DOCUMENT), and MEDIA_TYPE_NONE files with a known-extension whitelist (zip, apk, pdf, docx, epub, etc.). `DATE_ADDED` from MediaStore used as the arrival timestamp instead of `File.lastModified()`, fixing WhatsApp/Telegram photos with historic mtimes. Pull-to-refresh gesture in Recents forces an immediate scan (bypasses 5-minute throttle). Returning to Recents after ≥30 seconds also triggers a forced scan. Fixed `LruCache` size (was 20 KB hard cap — smaller than one thumbnail; now 1/8 of heap). Fixed discovery-loop bug (scan re-triggered on every `loadRecentFiles`, causing `notifyDataSetChanged` cycles and multi-tap to open). Fixed pull-to-refresh on empty folders and empty search results (`SwipeRefreshLayout` was set to `GONE`).- **v1.3.1:** Trash screen UX overhaul: thumbnail previews for image/video/audio/APK items; click opens file with the preferred app (honouring DefaultAppsManager, same as main browser); long-press shows a bottom action bar (Restore / Info / Delete) with icons matching the main selection bar; both app-trash and system-trash sections are always visible with an empty-state placeholder when each is empty; section headers carry a ? info badge (theme-aware); Empty trash covers both sections with a combined count confirmation dialog; folder item counts now exclude hidden files and flag trashed items separately; fixed image opening via MediaStore URI so gallery apps can swipe between siblings; auto-delete countdown shown in item rows and Info dialog; Info dialog also shows the original file path; typo fix in Spanish "Tamaño total en papelera".
+- **v1.4.0:** Search: regular expressions on RE2/J (`SearchMatcher`) with a `.*` toggle and a help dialog; the search runs on the magnifier button or the keyboard's search key, not on every keystroke; `SearchHistory` keeps the last 10 searched texts and offers them under the empty search field. Navigation: the back stack holds `BackEntry` items (folder, scroll position and, for searches, query, mode and results), so going back restores the list position and returns to search results without searching again; the title reads "Results" while they are shown. Sharing folders: `FolderZipper` packs the selection into one named ZIP in the cache (`shared_zips`), and on return the app asks whether to keep or delete it. ZIP files: `ZipActivity` previews a ZIP by folders, opens single files from it (`ZipExtractor.extractEntry` into `zip_opened`) and extracts the whole ZIP or the folder on screen into a new folder (`ZipExtractor.extract`: never overwrites, entries pointing outside the destination rejected, CRC checked, encrypted ZIPs reported, DOS code page names read); `ACTION_VIEW` is registered again, only for ZIP types and `application/octet-stream`. Removable storage: `StorageVolumes` lists USB drives and SD cards from `StorageManager`; row at the top of the internal storage, breadcrumb by volume, `ACTION_VIEW` for `vnd.android.document/root` ("Explore" in the system notification), `root-path` entries in `file_paths.xml`, permanent delete only, and return to the internal storage when the volume goes away. Updater: the pending download is stored and `resumePendingDownload()` opens the installer on the next `onResume` when the download ended with the app closed or in the background. `RecentManager` stores canonical paths. Removed the unused `FileOperations.copy`/`move` with their hardcoded Spanish messages; the Recents group label is now a string resource. `versionCode` now follows major×10000 + minor×100 + patch (10400).
 - **v1.3.10:** Recents: the list order comes only from `RecentManager` (pinned first, then most recent first; `MainActivity` no longer re-sorts by access time), pinned rows share a single "Pinned" header, and `RecentManager.trim()` keeps every pinned entry plus the 50 newest unpinned ones instead of 50 entries in total. `NameLabels`: a text label always starts with the name's own beginning (`LA C` for a short shared start, `F…E` for a long one) instead of a bare character from the middle of the name. `versionCode` is now 1310; later versions must use a higher number, computed as major × 10000 + minor × 100 + patch (10311 for 1.3.11, 10400 for 1.4.0).
 - **v1.3.9:** Fast scrolling: `FastScrollRecyclerView` (Storage, Recents, Trash) draws a slim draggable thumb and, while dragged, a bubble supplied by the adapter through `LabelProvider`; `NameLabels` skips the shared start of long runs of similar names and labels them by the date in the name or the first differing characters. `FileOperations.rename()` refuses to replace a different existing item. "Save as" no longer truncates confirmed names to 80 characters, and the clipboard is consumed only when the paste is confirmed. `onNewIntent()` handles folder shortcuts. `UpdateChecker`: download receiver registered as `RECEIVER_EXPORTED` on the application context (the completion broadcast comes from the system download provider, so a non-exported receiver never gets it), failed checks reported on manual checks, dismissed versions offered again on manual checks, no dialog on a finished activity. Cancelled or failed copies remove their partial destination. Single-item delete and trash run on the background path. Thumbnail caches in `TrashActivity` and `RecentAdapter` sized to 1/8 of the heap. Instrumented tests added under `app/src/androidTest`.
 - **v1.3.8:** Fix: `DownloadManager` `BroadcastReceiver` registered without `RECEIVER_EXPORTED` flag caused the auto-install to silently fail on Android 13+ (API 33+, `targetSdkVersion >= 33`). Fixed by passing `Context.RECEIVER_EXPORTED` when `Build.VERSION.SDK_INT >= 33`, falling back to flag `0` on older versions.

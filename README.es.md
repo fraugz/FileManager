@@ -36,10 +36,12 @@
 
 - 📁 Navegación por carpetas con breadcrumb y acceso directo al inicio
 - 🕐 Archivos recientes ordenados por fecha de acceso, con separadores de día y soporte de anclaje
-- ☑️ Selección múltiple con acciones de copiar, mover, compartir, eliminar e información
+- ☑️ Selección múltiple con acciones de copiar, mover, compartir (las carpetas se envían en ZIP), eliminar e información
+- 🗜️ Ficheros ZIP: ver lo que contienen, abrir los ficheros de dentro y extraerlos, también al abrirlos desde otra app
 - 🗑️ Papelera con restauración y eliminación permanente
 - 🖼️ Previsualizaciones enriquecidas: miniaturas de imágenes, fotogramas de vídeo, portadas de audio, iconos de APK
-- 🔍 Búsqueda incremental con cancelación
+- 🔍 Búsqueda con cancelación, por texto o por expresión regular, con las últimas búsquedas a mano
+- 🔌 Unidades USB y tarjetas SD: se exploran desde Almacenamiento o desde la notificación «Explorar» del sistema
 - 📤 Destino de compartir: recibe archivos de otras apps y guárdalos en cualquier carpeta
 - 🎨 Ajustes de apariencia: tema oscuro/claro, escala de interfaz (4 tamaños), idioma
 - 🌐 Soporte bilingüe completo: español e inglés
@@ -102,6 +104,7 @@ Todo el feedback es bienvenido — el proyecto está en desarrollo activo.
 ---
 
 ## Versiones & changelog
+- **v1.4.0** — Búsqueda: expresiones regulares con el botón `.*` y una guía breve; la búsqueda se lanza con la lupa o la tecla de búsqueda del teclado en lugar de mientras se escribe, y las 10 últimas búsquedas se ofrecen bajo el campo de búsqueda vacío. Los resultados llevan el título "Resultados", y al volver de una carpeta abierta desde ellos se regresa a ellos; al volver a cualquier carpeta se recupera su posición. Enviar funciona con carpetas: la selección se comprime en un único ZIP con nombre, que al volver se conserva o se borra. Los ficheros ZIP se pueden previsualizar, abrir sus ficheros sin extraer y extraer en una carpeta nueva (el ZIP entero o solo la carpeta que se está viendo), también cuando el ZIP llega por "Abrir con…" desde otra app. Las unidades USB y tarjetas SD aparecen arriba en Almacenamiento y desde la notificación "Explorar" del sistema; sus ficheros se pueden abrir y compartir, y borrar ahí es definitivo. Actualizador: el instalador se abre al volver a la app si la descarga terminó con la app cerrada o en segundo plano. Recientes ya no muestra dos veces un fichero al que se llega por dos rutas.
 - **v1.3.10** — Los elementos fijados de Recientes quedan siempre arriba, en su propia sección "Fijados", y ya no cuentan para el límite de 50 recientes, así que debajo siguen apareciendo los recientes por muchos elementos que se fijen. Burbuja de desplazamiento rápido: cuando muchos nombres comparten la primera palabra (`La…`, `El…`) ya no muestra la letra de la segunda palabra; la etiqueta empieza siempre por el comienzo del nombre (`LA C`, o `F…E` en series largas).
 - **v1.3.9** — Nueva barra de desplazamiento rápido en el borde derecho de Almacenamiento, Recientes y Papelera: una barra fina que se arrastra por las listas largas, con una burbuja que muestra la inicial, la fecha o el tamaño según el orden; cuando muchos ficheros empiezan igual (`IMG_`, `PXL_`, `Screenshot_`, `20261114-`) muestra la fecha escrita en el nombre o la primera parte que cambia. Renombrar ya no sustituye a otro fichero con el mismo nombre. "Guardar como" conserva completos los nombres largos y cancelarlo ya no descarta el pegado pendiente. Los accesos directos de carpeta funcionan con la app ya abierta. Actualizador: el instalador vuelve a abrirse tras la descarga, una comprobación fallida se avisa en lugar de decir "al día" y una versión descartada se vuelve a ofrecer en la comprobación manual. Las copias canceladas no dejan ficheros a medias; eliminar un único elemento se hace en segundo plano.
 - **v1.3.8** — Corrección: la actualización automática desde la app ahora funciona correctamente en dispositivos con Android 13+ (flag `RECEIVER_EXPORTED` añadida al receptor de DownloadManager).

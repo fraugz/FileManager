@@ -20,6 +20,7 @@ Este documento contiene información técnica para desarrolladores que trabajan 
 - **Plataforma:** Android
 - **Build:** Gradle (Android Application plugin)
 - **UI:** AppCompat, RecyclerView, SwipeRefreshLayout
+- **Librerías:** RE2/J (expresiones regulares en la búsqueda)
 - **Min SDK:** 30 (Android 11)
 - **Target SDK:** 34
 - **Namespace/ApplicationId:** com.fraugz.filemanager
@@ -62,6 +63,32 @@ app/
 - En orden por nombre, la inicial no sirve cuando muchos ficheros empiezan igual (`IMG_…`, `Screenshot_…`, `20261114-…`). Cuando más de 30 filas seguidas comparten el comienzo, `NameLabels` lo salta y las etiqueta con lo que cambia después: la fecha escrita en el nombre (`aaaaMMdd` o `aaaa-MM-dd`, mostrada como en Recientes) o, si no la hay, los primeros caracteres distintos. Una etiqueta de texto empieza siempre por el comienzo real del nombre, para que nunca parezca otra inicial: el comienzo entero si es corto (`La ciudad` → `LA C`) y, si no, la inicial, unos puntos suspensivos y lo que cambia (`Factura_Enero` → `F…E`, `informe_137` → `I…13`). Los grupos más cortos conservan la inicial.
 - Arrastrarla permite saltar por la lista sin recorrer los elementos intermedios. Se oculta en listas vacías o que caben en pantalla.
 - El arrastre bloquea el gesto de refrescar y el cambio horizontal de pestaña; fuera de la uña se mantienen los gestos normales y la selección.
+
+### Navegación
+
+- Al volver a una carpeta, su lista regresa a donde estaba (con cada entrada de la pila de «atrás» se guardan la primera fila visible y su desplazamiento).
+- Recargar la carpeta en pantalla (tras borrar, renombrar, pegar o crear una carpeta) mantiene la lista en su sitio. Un cambio de orden empieza desde arriba.
+- Mientras se muestran resultados de búsqueda el título es «Resultados». Al volver de una carpeta abierta desde los resultados se regresa a los resultados, tal como se dejaron y sin repetir la búsqueda (la pila de «atrás» guarda el texto, el modo, la lista de resultados y su posición; los resultados que ya no existen se quitan). Al cerrar la búsqueda, la lista de la carpeta regresa a donde estaba antes de buscar.
+- Borrar, renombrar o pegar desde los resultados recarga la carpeta, así que se sale de los resultados.
+- La posición se aplica cuando la carpeta termina de cargar; tocar la pantalla mientras carga la cancela.
+
+### Unidades USB y tarjetas SD
+
+- Las unidades conectadas se obtienen con `StorageManager.getStorageVolumes()` (`StorageVolumes`), no mirando carpetas: una unidad USB se monta en `/mnt/media_rw/<id>`, cuya carpeta superior la app no puede listar.
+- Mientras hay una unidad conectada, arriba del almacenamiento interno aparece una fila con su nombre y su espacio libre. Al tocarla se abre la unidad; «atrás» vuelve a donde estaba el usuario. Dentro de una unidad, la ruta superior empieza por el nombre de la unidad.
+- La app se ofrece al pulsar **Explorar** en la notificación del sistema de una unidad (una petición `ACTION_VIEW` de tipo `vnd.android.document/root`) y abre esa unidad.
+- Los ficheros de una unidad se abren y se comparten mediante las entradas `root-path` de `file_paths.xml`.
+- Borrar en una unidad es siempre definitivo, tras el aviso habitual: la papelera está en el teléfono, así que mover algo a ella lo copiaría al teléfono.
+- Cuando la unidad que está en pantalla se expulsa o se retira, la app vuelve al almacenamiento interno y lo indica. La lista de unidades se actualiza con `StorageVolumeCallback`, con `ACTION_USB_DEVICE_DETACHED` (una unidad retirada sin expulsar no avisa de ningún cambio de estado) y cada vez que la app vuelve a la pantalla.
+
+### Búsqueda
+
+- Almacenamiento busca en la carpeta actual y sus subcarpetas; Recientes filtra su lista. En ambos casos se compara el nombre del elemento, sin distinguir mayúsculas.
+- La búsqueda solo se lanza al pulsar la lupa o la tecla de búsqueda del teclado, no mientras se escribe. Al borrar el texto vuelve la lista completa.
+- La barra de búsqueda tiene tres botones: la lupa, `.*` (alterna entre texto normal y expresiones regulares; se muestra relleno cuando está activo y la elección se recuerda) e (i), que abre una guía breve.
+- Mientras el campo de búsqueda está abierto y vacío, debajo aparecen las 10 últimas búsquedas (`SearchHistory`), la más reciente primero. Al tocar una se lanza; su X la quita de la lista. Solo se guarda el texto: se busca con el modo que esté activo. Volver a buscar el mismo texto lo sube al principio.
+- Las expresiones se ejecutan con RE2/J (`SearchMatcher`), no con `java.util.regex`: el motor de la plataforma puede tardar minutos en un solo nombre con expresiones como `(a+)+$`. RE2/J tarda un tiempo proporcional a la longitud del nombre y rechaza las expresiones demasiado grandes para compilarse. No admite referencias hacia atrás ni lookaround.
+- Las expresiones se compilan y se aplican en un hilo en segundo plano, así que la interfaz sigue respondiendo. Una expresión no válida muestra «Regex no válida» en la barra de búsqueda y deja la lista como estaba.
 
 ### Apps predeterminadas
 
@@ -114,6 +141,9 @@ app/
 
 - **Renombrar** con control de extensión (nombre completo o solo nombre), sin preselección forzada en el campo.
 - **Acciones de multiselección:** copiar, mover, compartir y enviar a la papelera.
+- **Compartir carpetas:** cuando la selección incluye una carpeta, la app pide un nombre y comprime toda la selección en un único ZIP (`FolderZipper`), con progreso y cancelación, y lo comparte. El ZIP se escribe en la caché de la app (`shared_zips`). La app no puede saber cuándo ha terminado de leerlo la app de destino, así que al volver pregunta si conservarlo (se mueve junto a la carpeta original) o borrarlo. Un ZIP sin respuesta se borra pasada una hora, al abrir la app o al volver a compartir.
+- **Ficheros ZIP:** al pulsar un ZIP se abre una vista previa (`ZipActivity`), navegable por sus carpetas, con una única acción: **Extraer en** seguido del destino completo, que es siempre una carpeta nueva junto al ZIP, con su nombre. Dentro de una carpeta del ZIP solo se extrae esa carpeta, y la carpeta nueva toma su nombre en vez del nombre del ZIP. El rótulo muestra el nombre que tendrá de verdad la carpeta nueva, numerado si ya existe. Al pulsar un fichero de dentro del ZIP se abre como se abriría un fichero de una carpeta: se descomprime solo ese fichero, en la caché de la app (`zip_opened`, se borra pasada una hora), y se abre con la app definida para su tipo o con la que ofrezca el sistema. Se abre en solo lectura: lo que otra app cambie en esa copia no llega al ZIP. Un ZIP dentro del ZIP abre su propia vista previa, desde la que se puede extraer en un lugar que se elige después. La extracción (`ZipExtractor`) nunca sustituye nada: si un nombre ya existe, el elemento se escribe con un nombre numerado. Muestra progreso, se puede cancelar y, si se cancela o falla, borra lo que había escrito. Las entradas que apuntan fuera del destino se rechazan, los ZIP con contraseña se indican como no admitidos y los nombres de ZIP antiguos de Windows (página de códigos de DOS) se leen bien. Solo se admite ZIP.
+- **ZIP desde otras apps:** la app se ofrece en «Abrir con…» para ficheros ZIP y para ficheros genéricos (`application/octet-stream`), porque algunas apps entregan los ZIP sin indicar qué son. El ZIP se copia a la caché de la app (`incoming_zips`, 24 horas como máximo) y se previsualiza; su botón dice **Extraer «nombre» en…** y lo deja en espera en la barra inferior hasta pulsar **Extraer** en la carpeta deseada, donde se crea la carpeta nueva. Un fichero genérico que no es un ZIP se ofrece para guardarlo con **Guardar aquí**. No se registran otros tipos de fichero: la app no tiene con qué abrirlos.
 - La barra de acciones de selección incluye la acción directa **Abrir** cuando exactamente un fichero está seleccionado.
 - **Previsualizaciones enriquecidas** con caché: miniaturas de imagen, fotogramas de vídeo, portadas de audio embebidas, iconos de APK y fallback al icono de la app configurada para tipos sin preview.
 - Los nombres de archivo muy largos se muestran en tantas líneas como sean necesarias.
@@ -127,10 +157,10 @@ Las acciones visibles en la barra inferior varían según la pestaña activa y l
 | Selección | Enviar | Abrir | Reproducir | Fijar/Desfijar | Mover | Copiar | Eliminar | Renombrar | Info |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 fichero | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 1 carpeta | — | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 1 carpeta | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | N ficheros (todos media) | ✓ | — | ✓ | — | ✓ | ✓ | ✓ | — | — |
 | N ficheros | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
-| N carpetas | — | — | — | ✓ | ✓ | ✓ | ✓ | — | — |
+| N carpetas | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | — | — |
 | Mix ficheros y carpetas | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
 
 **Recientes**
@@ -138,10 +168,10 @@ Las acciones visibles en la barra inferior varían según la pestaña activa y l
 | Selección | Enviar | Reproducir | Localizar | Mover | Copiar | Eliminar | Renombrar | Fijar/Desfijar |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 fichero | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 1 carpeta | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 1 carpeta | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | N ficheros (todos media) | ✓ | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
 | N ficheros | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
-| N carpetas | — | — | — | ✓ | ✓ | ✓ | — | ✓ |
+| N carpetas | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
 
 **Papelera**
 
@@ -198,6 +228,7 @@ Las acciones visibles en la barra inferior varían según la pestaña activa y l
 - **v1.3.3:** La papelera del sistema se detecta ahora mediante consulta a MediaStore (mismo enfoque que Google Photos), solucionando elementos que no aparecían en la pantalla de Papelera. El recuento de elementos de carpeta incluye tanto la papelera del sistema como la papelera de la app. En Recientes solo aparecen carpetas ancladas automáticamente; las no ancladas ya no se añaden al escanear. El icono de papelera es visible en las pestañas Almacenamiento y Recientes. Nuevo diálogo de comprobador de actualizaciones (una vez al día).
 - **v1.3.4:** App registrada como manejador de ACTION_VIEW — aparece en "Abrir con…" desde cualquier app; el fichero abierto se añade a Recientes y el explorador navega a su carpeta. App registrada como manejador de ACTION_GET_CONTENT — aparece como selector de archivos cuando otras apps solicitan adjuntar o subir un fichero (mensajería, correo, almacenamiento en la nube, etc.); al seleccionar un archivo se devuelve su URI al llamador mediante setResult y se cierra la app. Autodescubrimiento de Recientes y escaneo de MediaStore en segundo plano eliminados (deprecados); solo aparecen ficheros abiertos manualmente o anclados. Volver a abrir un fichero ya presente en Recientes actualiza su marca de tiempo de acceso sin cambiar su posición (nuevo RecentManager.touch()).
 - **v1.3.5:** Autodescubrimiento de Recientes restaurado mediante una consulta única a `MediaStore.Files` — sin rutas hardcodeadas; cubre imágenes, vídeo, audio, documentos (MEDIA_TYPE_DOCUMENT) y ficheros MEDIA_TYPE_NONE con una whitelist de extensiones conocidas (zip, apk, pdf, docx, epub, etc.). Se usa `DATE_ADDED` de MediaStore como timestamp de llegada en lugar de `File.lastModified()`, corrigiendo fotos de WhatsApp/Telegram con fechas históricas. Gesto pull-to-refresh en Recientes fuerza un escaneo inmediato (omite el throttle de 5 minutos). Volver a Recientes tras ≥30 segundos también lanza un escaneo forzado. Corregido el tamaño del `LruCache` (era 20 KB fijo — menor que una miniatura; ahora 1/8 de la heap). Corregido el bug de bucle de descubrimiento (el scan se relanzaba en cada `loadRecentFiles`, provocando ciclos de `notifyDataSetChanged` y múltiples taps para abrir). Corregido el gesto pull-to-refresh en carpetas vacías y resultados de búsqueda vacíos (`SwipeRefreshLayout` quedaba en `GONE`).
+- **v1.4.0:** Búsqueda: expresiones regulares con RE2/J (`SearchMatcher`), con un conmutador `.*` y un diálogo de ayuda; la búsqueda se lanza con la lupa o la tecla de búsqueda del teclado, no en cada pulsación; `SearchHistory` guarda los 10 últimos textos buscados y los ofrece bajo el campo de búsqueda vacío. Navegación: la pila de «atrás» guarda entradas `BackEntry` (carpeta, posición de la lista y, en las búsquedas, texto, modo y resultados), así que al volver se recupera la posición y se regresa a los resultados sin repetir la búsqueda; el título es «Resultados» mientras se muestran. Compartir carpetas: `FolderZipper` comprime la selección en un único ZIP con nombre en la caché (`shared_zips`), y al volver la app pregunta si conservarlo o borrarlo. Ficheros ZIP: `ZipActivity` previsualiza un ZIP por carpetas, abre ficheros sueltos (`ZipExtractor.extractEntry` en `zip_opened`) y extrae el ZIP entero o la carpeta en pantalla en una carpeta nueva (`ZipExtractor.extract`: nunca sobrescribe, rechaza entradas que apuntan fuera del destino, comprueba el CRC, avisa de los ZIP cifrados y lee nombres en página de códigos de DOS); `ACTION_VIEW` vuelve a registrarse, solo para tipos ZIP y `application/octet-stream`. Almacenamiento extraíble: `StorageVolumes` obtiene las unidades USB y tarjetas SD de `StorageManager`; fila arriba del almacenamiento interno, ruta superior por unidad, `ACTION_VIEW` para `vnd.android.document/root` («Explorar» en la notificación del sistema), entradas `root-path` en `file_paths.xml`, solo borrado definitivo y vuelta al almacenamiento interno cuando la unidad desaparece. Actualizador: la descarga pendiente se guarda y `resumePendingDownload()` abre el instalador en el siguiente `onResume` si la descarga terminó con la app cerrada o en segundo plano. `RecentManager` guarda rutas canónicas. Eliminados `FileOperations.copy`/`move`, sin uso, con sus mensajes fijos en español; la etiqueta de grupos de Recientes es ahora un recurso de texto. El `versionCode` sigue ahora la fórmula mayor×10000 + menor×100 + parche (10400).
 - **v1.3.10:** Recientes: el orden de la lista lo da solo `RecentManager` (fijados primero y después lo más reciente; `MainActivity` ya no reordena por fecha de acceso), las filas fijadas comparten una única cabecera "Fijados" y `RecentManager.trim()` conserva todos los fijados más los 50 no fijados más nuevos, en lugar de 50 entradas en total. `NameLabels`: una etiqueta de texto empieza siempre por el comienzo del nombre (`LA C` si el comienzo común es corto, `F…E` si es largo) en lugar de un carácter suelto de mitad del nombre. `versionCode` pasa a 1310; las versiones posteriores deben usar un número mayor, calculado como mayor × 10000 + menor × 100 + parche (10311 para la 1.3.11, 10400 para la 1.4.0).
 - **v1.3.9:** Desplazamiento rápido: `FastScrollRecyclerView` (Almacenamiento, Recientes, Papelera) dibuja una barra fina arrastrable y, mientras se arrastra, una burbuja que aporta el adaptador mediante `LabelProvider`; `NameLabels` salta el comienzo común de las series largas de nombres parecidos y las etiqueta con la fecha del nombre o los primeros caracteres distintos. `FileOperations.rename()` se niega a sustituir otro elemento existente. "Guardar como" ya no recorta a 80 caracteres los nombres confirmados, y el portapapeles solo se consume al confirmar el pegado. `onNewIntent()` atiende los accesos directos de carpeta. `UpdateChecker`: receptor de descargas registrado como `RECEIVER_EXPORTED` en el contexto de la aplicación (el aviso de descarga completada lo envía el proveedor de descargas del sistema, así que un receptor no exportado nunca lo recibe), las comprobaciones fallidas se avisan en la comprobación manual, las versiones descartadas se vuelven a ofrecer en la comprobación manual y no se muestra el diálogo sobre una actividad cerrada. Las copias canceladas o fallidas eliminan su destino parcial. Eliminar o enviar a la papelera un único elemento usa el camino en segundo plano. Cachés de miniaturas de `TrashActivity` y `RecentAdapter` dimensionadas a 1/8 de la memoria. Pruebas instrumentadas añadidas en `app/src/androidTest`.
 - **v1.3.8:** Corrección: el `BroadcastReceiver` del `DownloadManager` se registraba sin la flag `RECEIVER_EXPORTED`, lo que hacía que la auto-instalación fallase silenciosamente en Android 13+ (API 33+, `targetSdkVersion >= 33`). Corregido pasando `Context.RECEIVER_EXPORTED` cuando `Build.VERSION.SDK_INT >= 33`, y flag `0` en versiones anteriores.

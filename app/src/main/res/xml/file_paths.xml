@@ -4,4 +4,7 @@
     <external-files-path name="external_files" path="."/>
     <files-path name="files" path="."/>
     <cache-path name="cache" path="."/>
+    <!-- USB drives and SD cards: mounted outside the internal storage, here or under /storage. -->
+    <root-path name="drives" path="mnt/media_rw/"/>
+    <root-path name="storage" path="storage/"/>
 </paths>

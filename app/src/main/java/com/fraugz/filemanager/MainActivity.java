@@ -2,9 +2,16 @@ package com.fraugz.filemanager;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipDescription;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbManager;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
+import android.text.TextUtils;
 import android.database.Cursor;
 import android.graphics.drawable.Drawable;
 import android.content.pm.ResolveInfo;
@@ -125,6 +132,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private static final int REQ_PERMISSION = 100;
     private static final int REQ_MANAGE_FILES = 101;
     private static final int REQ_SYSTEM_TRASH = 102;
+    private static final int REQ_ZIP_PREVIEW = 103;
     private static final int SORT_NAME = 0, SORT_DATE = 1, SORT_SIZE = 2;
     /** @deprecated Auto-discovery disabled — adds noise without reliable intent signal. */
     @Deprecated private static final long AUTO_RECENT_SCAN_INTERVAL_MS = 60_000L;
@@ -153,7 +161,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private LinearLayout breadcrumbContainer;
     private EditText searchInput;
     private LinearLayout pasteBar;
-    private TextView pasteLabel, pageTitle, recentTitle, searchStatus, cancelSearchBtn, loadingStatusLabel;
+    private TextView pasteLabel, pageTitle, recentTitle, searchStatus, cancelSearchBtn, loadingStatusLabel, searchRegexToggle;
     private TextView actionSendLabel, actionOpenWithLabel, actionPlayLabel, actionSelectAllLabel, actionMoveLabel, actionCopyLabel, actionDeleteLabel, actionRenameLabel, actionInfoLabel;
     private ImageView actionSendIcon, actionOpenWithIcon, actionPlayIcon, actionSelectAllIcon, actionMoveIcon, actionCopyIcon, actionDeleteIcon, actionRenameIcon, actionInfoIcon;
     private ProgressBar searchProgress;
@@ -185,20 +193,42 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     // State
     private File currentDir;
-    private final Stack<File> backStack = new Stack<>();
+    private final Stack<BackEntry> backStack = new Stack<>();
+    // Where the folder list goes back to once the load in progress has finished.
+    private int restorePosition = RecyclerView.NO_POSITION;
+    private int restoreOffset = 0;
+    private boolean directoryLoadInProgress = false;
+    private boolean searchResultsShown = false;
+    private int[] scrollBeforeSearch = {RecyclerView.NO_POSITION, 0};
     private final List<File> clipboardFiles = new ArrayList<>();
     private final List<IncomingSharedItem> incomingSharedItems = new ArrayList<>();
     private final List<IncomingSharedText> incomingSharedTexts = new ArrayList<>();
     private final List<String> pendingSharedTextPayloads = new ArrayList<>();
     private boolean pendingSharedTextConfig = false;
     private boolean clipboardIsCopy = false;
+    private boolean regexSearch = false;
+    private String submittedQuery = "";
+    private File sharedZipToReview;
+    private File sharedZipKeepDir;
+    // A ZIP received from another app: being previewed, then waiting for a folder to be extracted into.
+    private File previewedExternalZip;
+    private File pendingZip;
+    private String pendingZipName;
+    /** The folder of the pending ZIP to extract; "" for all of it. */
+    private String pendingZipFolder = "";
+    // USB drives and SD cards connected right now.
+    private List<StorageVolumes.Volume> volumes = new ArrayList<>();
+    private LinearLayout volumeRows;
+    private StorageManager.StorageVolumeCallback volumeCallback;
+    private BroadcastReceiver usbDetachedReceiver;
+    private View searchHistoryScroll;
+    private LinearLayout searchHistoryRows;
     private volatile boolean recursiveSearchCancelled = false;
     private Thread recursiveSearchThread;
     private int searchRequestId = 0;
     private volatile boolean directoryLoadCancelled = false;
     private Thread directoryLoadThread;
     private int directoryLoadRequestId = 0;
-    private final Runnable deferredSearch = this::startRecursiveSearchFromInput;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean tabTransitionRunning = false;
     private boolean tabSwipeTracking = false;
@@ -224,12 +254,15 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         isDark = ThemeManager.getTheme(this) == ThemeManager.THEME_DARK;
         uiScale = ThemeManager.getUiScale(this);
+        regexSearch = getSharedPreferences(SEARCH_PREFS, MODE_PRIVATE).getBoolean(KEY_REGEX_SEARCH, false);
         Log.d(TAG, "isDark=" + isDark);
 
         bindViews();
         applyThemeColors();
         setupRecyclerViews();
         setupListeners();
+        watchVolumes();
+        cleanupSharedZips();
         selectTab(TAB_STORAGE);
         handleIncomingShareIntent(getIntent());
         handleIncomingViewIntent();
@@ -250,7 +283,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     @Override
     protected void onResume() {
         super.onResume();
+        refreshVolumes();
         handleIncomingViewIntent();
+        UpdateChecker.resumePendingDownload(this);
+        if (sharedZipToReview != null) askWhatToDoWithSharedZip();
         if (currentTab == TAB_RECENT) {
             // Skip reload if we're in selection mode (e.g. returning from share chooser)
             boolean inSelection = recentListAdapter != null && recentListAdapter.isSelectionMode();
@@ -274,6 +310,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         breadcrumbContainer = findViewById(R.id.breadcrumb_container);
         searchBar           = findViewById(R.id.search_bar);
         searchInput         = findViewById(R.id.search_input);
+        searchHistoryScroll = findViewById(R.id.search_history_scroll);
+        searchHistoryRows   = findViewById(R.id.search_history);
+        volumeRows          = findViewById(R.id.volume_rows);
         pasteBar            = findViewById(R.id.paste_bar);
         pasteLabel          = findViewById(R.id.paste_label);
         pageTitle           = findViewById(R.id.page_title);
@@ -287,6 +326,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         searchProgress      = findViewById(R.id.search_progress);
         searchStatus        = findViewById(R.id.search_status);
         cancelSearchBtn     = findViewById(R.id.btn_cancel_search);
+        searchRegexToggle   = findViewById(R.id.btn_search_regex);
         loadingStatusLabel  = findViewById(R.id.loading_status_label);
         actionSendLabel     = findViewById(R.id.action_send_label);
         actionOpenWithLabel = findViewById(R.id.action_open_with_label);
@@ -354,6 +394,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (btnClearRecent != null) btnClearRecent.setColorFilter(iconTint);
 
         safeSetBg(searchBar, bgCard);
+        safeSetBg(searchHistoryScroll, bgCard);
         if (searchInput != null) {
             searchInput.setTextColor(textPrimary);
             searchInput.setHintTextColor(textSec);
@@ -362,6 +403,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (searchStatus != null) searchStatus.setTextColor(textSec);
         if (loadingStatusLabel != null) loadingStatusLabel.setTextColor(textSec);
         if (cancelSearchBtn != null) cancelSearchBtn.setTextColor(accent);
+        updateRegexToggle();
         if (pasteLabel != null) pasteLabel.setTextColor(pasteText);
         View pasteBtnView = findViewById(R.id.btn_paste);
         if (pasteBtnView instanceof android.widget.Button) {
@@ -386,7 +428,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (actionRenameIcon != null) actionRenameIcon.setColorFilter(iconTint);
         if (actionInfoIcon != null) actionInfoIcon.setColorFilter(iconTint);
 
-        int[] iconBtns = {R.id.btn_search, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow, R.id.btn_select_all_inline, R.id.btn_new_folder_inline, R.id.btn_home_inline, R.id.btn_clear_recent, R.id.btn_select_all_recent, R.id.btn_select_day_recent};
+        int[] iconBtns = {R.id.btn_search, R.id.btn_search_run, R.id.btn_search_help, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow, R.id.btn_select_all_inline, R.id.btn_new_folder_inline, R.id.btn_home_inline, R.id.btn_clear_recent, R.id.btn_select_all_recent, R.id.btn_select_day_recent};
         for (int id : iconBtns) {
             View v = findViewById(id);
             if (v instanceof ImageButton) ((ImageButton) v).setColorFilter(iconTint);
@@ -430,6 +472,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (searchStatus != null) searchStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * uiScale);
         if (loadingStatusLabel != null) loadingStatusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * uiScale);
         if (cancelSearchBtn != null) cancelSearchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * uiScale);
+        if (searchRegexToggle != null) searchRegexToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * uiScale);
         if (actionSendLabel != null) actionSendLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * uiScale);
         if (actionOpenWithLabel != null) actionOpenWithLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * uiScale);
         if (actionPlayLabel != null) actionPlayLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * uiScale);
@@ -675,7 +718,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             incomingSharedTexts.clear();
             pendingSharedTextPayloads.clear();
             pendingSharedTextConfig = false;
-            updatePasteBar();
+            discardPendingZip();
         });
         setClickSafe(R.id.action_send,           v -> handlePrimaryAction());
         setClickSafe(R.id.action_open_with,      v -> handleOpenAction());
@@ -691,6 +734,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (cancelSearchBtn != null) {
             cancelSearchBtn.setOnClickListener(v -> cancelRecursiveSearch(true));
         }
+        if (searchRegexToggle != null) {
+            searchRegexToggle.setOnClickListener(v -> toggleRegexSearch());
+        }
+        setClickSafe(R.id.btn_search_run,  v -> runSearch());
+        setClickSafe(R.id.btn_search_help, v -> showSearchHelp());
 
         if (tabStorage != null) tabStorage.setOnClickListener(v -> selectTab(TAB_STORAGE));
         if (tabRecent != null)  tabRecent.setOnClickListener(v -> selectTab(TAB_RECENT));
@@ -699,9 +747,16 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             searchInput.addTextChangedListener(new TextWatcher() {
                 public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
                 public void onTextChanged(CharSequence s, int a, int b, int c) {
-                    try { filterFiles(s.toString()); } catch (Exception e) { Log.e(TAG, "filter", e); }
+                    try { onSearchTextChanged(s.toString()); } catch (Exception e) { Log.e(TAG, "filter", e); }
                 }
                 public void afterTextChanged(Editable s) {}
+            });
+            searchInput.setOnEditorActionListener((v, actionId, event) -> {
+                boolean enterPressed = event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+                if (actionId != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH && !enterPressed) return false;
+                runSearch();
+                return true;
             });
         }
     }
@@ -712,6 +767,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        // Touching the screen while a folder loads means the user has taken over the list.
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            restorePosition = RecyclerView.NO_POSITION;
+        }
         handleInteractiveTabSwipe(ev);
         return super.dispatchTouchEvent(ev);
     }
@@ -937,13 +996,13 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             recentFilesCache.clear();
             recentFilesCache.addAll(files);
 
-            String q = searchInput != null && searchBar != null && searchBar.getVisibility() == View.VISIBLE
-                    ? searchInput.getText().toString().trim()
-                    : "";
+            // Only a search the user has launched is re-applied when the list reloads.
+            String q = searchBar != null && searchBar.getVisibility() == View.VISIBLE ? submittedQuery : "";
             if (!q.isEmpty()) {
                 applyRecentFilter(q);
                 return;
             }
+            if (recentTitle != null) recentTitle.setText(R.string.recent);
 
             syncRecentItemsWithFiles(files);
             if (recentListAdapter != null) {
@@ -965,6 +1024,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     // ─── MediaStore exclusion helpers ────────────────────────────────────────
 
     private static final String MS_PREFS          = "mediastore_exclusions";
+    private static final String SEARCH_PREFS      = "search";
+    private static final String KEY_REGEX_SEARCH  = "regex";
+    private static final long SHARED_ZIP_KEEP_MS  = 60L * 60L * 1000L;
+    private static final long INCOMING_ZIP_KEEP_MS = 24L * 60L * 60L * 1000L;
     private static final String MS_KEY_CLEAR_MS   = "last_clear_ms";
     private static final String MS_KEY_EXCLUDED   = "excluded_paths";
 
@@ -1274,6 +1337,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_ZIP_PREVIEW) handleZipPreviewResult(res, data);
         if (req == REQ_MANAGE_FILES) loadRootDirectory();
         if (req == REQ_SYSTEM_TRASH) {
             if (res == RESULT_OK) {
@@ -1304,12 +1368,33 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
     }
 
+    /**
+     * Opens a folder at the top. Reloading the folder already on screen (after a delete, a rename,
+     * a paste...) keeps the list where it was instead.
+     */
     private void loadDirectory(File dir) {
+        int position = RecyclerView.NO_POSITION;
+        int offset = 0;
+        if (dir != null && dir.equals(currentDir) && pendingLocateFilePath == null) {
+            int[] scroll = directoryLoadInProgress ? new int[]{restorePosition, restoreOffset}
+                    : searchResultsShown ? scrollBeforeSearch
+                    : currentScroll();
+            position = scroll[0];
+            offset = scroll[1];
+        }
+        loadDirectory(dir, position, offset);
+    }
+
+    private void loadDirectory(File dir, int scrollPosition, int scrollOffset) {
         try {
             cancelRecursiveSearch(false);
             cancelDirectoryLoad();
             Log.d(TAG, "loadDirectory: " + dir.getAbsolutePath());
             currentDir = dir;
+            restorePosition = scrollPosition;
+            restoreOffset = scrollOffset;
+            directoryLoadInProgress = true;
+            setSearchResultsShown(false);
 
             fileItems.clear();
             if (adapter != null) adapter.notifyDataSetChanged();
@@ -1380,6 +1465,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 fileItems.addAll(sorted);
                 applyPendingLocateSelection();
                 if (adapter != null) adapter.notifyDataSetChanged();
+                restoreScroll();
                 finishDirectoryLoading();
             });
         } catch (Exception e) {
@@ -1406,6 +1492,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void finishDirectoryLoading() {
+        directoryLoadInProgress = false;
         boolean empty = fileItems.isEmpty();
         if (swipeRefresh != null) {
             swipeRefresh.setRefreshing(false);
@@ -1417,12 +1504,36 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void cancelDirectoryLoad() {
         directoryLoadCancelled = true;
+        directoryLoadInProgress = false;
         directoryLoadRequestId++;
         if (directoryLoadThread != null) {
             directoryLoadThread.interrupt();
             directoryLoadThread = null;
         }
         hideLoadingStatus();
+    }
+
+    /** First visible row of the folder list and how far it is scrolled, or NO_POSITION when empty. */
+    private int[] currentScroll() {
+        if (recycler != null && recycler.getLayoutManager() instanceof LinearLayoutManager) {
+            LinearLayoutManager lm = (LinearLayoutManager) recycler.getLayoutManager();
+            int position = lm.findFirstVisibleItemPosition();
+            View row = position == RecyclerView.NO_POSITION ? null : lm.findViewByPosition(position);
+            if (row != null) {
+                return new int[]{position, lm.getDecoratedTop(row) - recycler.getPaddingTop()};
+            }
+        }
+        return new int[]{RecyclerView.NO_POSITION, 0};
+    }
+
+    private void restoreScroll() {
+        int position = restorePosition;
+        restorePosition = RecyclerView.NO_POSITION;
+        if (position < 0 || fileItems.isEmpty() || recycler == null) return;
+        if (recycler.getLayoutManager() instanceof LinearLayoutManager) {
+            ((LinearLayoutManager) recycler.getLayoutManager())
+                    .scrollToPositionWithOffset(Math.min(position, fileItems.size() - 1), restoreOffset);
+        }
     }
 
     private void showLoadingStatus(String text) {
@@ -1447,57 +1558,173 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         };
     }
 
-    private void filterFiles(String q) {
-        String query = q == null ? "" : q.trim();
+    /** Typing never searches: only the search button or the keyboard's search key do. */
+    private void onSearchTextChanged(String text) {
+        boolean searching = cancelSearchBtn != null && cancelSearchBtn.getVisibility() == View.VISIBLE;
+        if (searchStatus != null && !searching) searchStatus.setVisibility(View.GONE);
+        if (text.trim().isEmpty() && !submittedQuery.isEmpty()) {
+            submittedQuery = "";
+            showUnfilteredList();
+        }
+        updateSearchHistory();
+    }
 
-        if (currentTab == TAB_RECENT) {
-            cancelRecursiveSearch(false);
-            if (query.isEmpty()) {
-                loadRecentFiles();
-            } else {
-                applyRecentFilter(query);
+    /** The last searches, offered while the search field is open and empty. Tapping one runs it. */
+    private void updateSearchHistory() {
+        if (searchHistoryScroll == null || searchHistoryRows == null) return;
+        boolean open = searchBar != null && searchBar.getVisibility() == View.VISIBLE;
+        boolean empty = searchInput == null || searchInput.getText() == null
+                || searchInput.getText().toString().trim().isEmpty();
+        List<String> history = open && empty ? SearchHistory.get(this) : new ArrayList<>();
+        searchHistoryRows.removeAllViews();
+        if (history.isEmpty()) {
+            searchHistoryScroll.setVisibility(View.GONE);
+            return;
+        }
+        int textPrimary = isDark ? 0xFFFFFFFF : 0xFF1C1C1E;
+        int textSec = isDark ? 0xFF888888 : 0xFF6B6B6B;
+        int rowHeight = dp(40f * uiScale);
+        for (final String query : history) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(20), 0, dp(8), 0);
+            row.setBackgroundResource(resolveSelectableBackground());
+            row.setOnClickListener(v -> {
+                if (searchInput == null) return;
+                searchInput.setText(query);
+                searchInput.setSelection(query.length());
+                runSearch();
+            });
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(R.drawable.ic_recent);
+            icon.setColorFilter(textSec);
+            row.addView(icon, new LinearLayout.LayoutParams(dp(18), dp(18)));
+
+            TextView text = new TextView(this);
+            text.setText(query);
+            text.setTextColor(textPrimary);
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * uiScale);
+            text.setSingleLine(true);
+            text.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            textParams.setMarginStart(dp(14));
+            row.addView(text, textParams);
+
+            ImageButton remove = new ImageButton(this);
+            remove.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+            remove.setColorFilter(textSec);
+            remove.setBackgroundResource(resolveSelectableBackground());
+            remove.setContentDescription(getString(R.string.search_history_remove));
+            remove.setOnClickListener(v -> {
+                SearchHistory.remove(this, query);
+                updateSearchHistory();
+            });
+            row.addView(remove, new LinearLayout.LayoutParams(dp(40), rowHeight));
+
+            searchHistoryRows.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, rowHeight));
+        }
+        // The keyboard is open below: the list scrolls rather than push the rest off the screen.
+        int tallest = getResources().getDisplayMetrics().heightPixels / 3;
+        ViewGroup.LayoutParams params = searchHistoryScroll.getLayoutParams();
+        params.height = history.size() * rowHeight > tallest ? tallest : ViewGroup.LayoutParams.WRAP_CONTENT;
+        searchHistoryScroll.setLayoutParams(params);
+        searchHistoryScroll.setVisibility(View.VISIBLE);
+    }
+
+    private void runSearch() {
+        if (searchInput == null) return;
+        hideSearchKeyboard();
+        String query = searchInput.getText() == null ? "" : searchInput.getText().toString().trim();
+        if (query.isEmpty()) {
+            if (!submittedQuery.isEmpty()) {
+                submittedQuery = "";
+                showUnfilteredList();
             }
             return;
         }
-
-        if (query.isEmpty()) {
+        submittedQuery = query;
+        SearchHistory.add(this, query);
+        if (currentTab == TAB_RECENT) {
             cancelRecursiveSearch(false);
-            if (currentDir != null) loadDirectory(currentDir);
-            return;
+            applyRecentFilter(query);
+        } else if (currentDir != null) {
+            startRecursiveSearch(query);
         }
-        scheduleRecursiveSearch();
     }
 
-    private void scheduleRecursiveSearch() {
-        mainHandler.removeCallbacks(deferredSearch);
-        mainHandler.postDelayed(deferredSearch, 250);
+    private void showUnfilteredList() {
+        cancelRecursiveSearch(false);
+        if (currentTab == TAB_RECENT) {
+            loadRecentFiles();
+        } else if (currentDir != null) {
+            loadDirectory(currentDir);
+        }
     }
 
-    private void startRecursiveSearchFromInput() {
-        if (currentTab != TAB_STORAGE) return;
-        if (searchInput == null || currentDir == null) return;
-        String query = searchInput.getText() != null ? searchInput.getText().toString().trim() : "";
-        if (query.isEmpty()) {
-            cancelRecursiveSearch(false);
-            return;
-        }
-        startRecursiveSearch(query);
+    /** Closes the search bar without touching the list on screen. */
+    private void hideSearchBar() {
+        if (searchBar != null) searchBar.setVisibility(View.GONE);
+        // Cleared first: emptying the text of a launched search reloads the list.
+        submittedQuery = "";
+        if (searchInput != null) searchInput.setText("");
+        hideSearchKeyboard();
+        updateSearchHistory();
+    }
+
+    private void hideSearchKeyboard() {
+        if (searchInput == null) return;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+    }
+
+    private void showSearchHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.search_help_title)
+                .setMessage(R.string.search_help_text)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private void applyRecentFilter(String query) {
         if (recentListAdapter == null) return;
-        String q = query.toLowerCase();
-        List<File> filtered = new ArrayList<>();
-        for (File f : recentFilesCache) {
-            if (f.getName().toLowerCase().contains(q)) {
-                filtered.add(f);
+        if (!regexSearch) {
+            SearchMatcher matcher = SearchMatcher.create(query, false);
+            List<File> filtered = new ArrayList<>();
+            for (File f : recentFilesCache) {
+                if (matcher.matches(f.getName())) filtered.add(f);
             }
+            showRecentFilterResult(filtered);
+            return;
         }
 
+        final int requestId = ++searchRequestId;
+        recursiveSearchCancelled = false;
+        final List<File> candidates = new ArrayList<>(recentFilesCache);
+        recursiveSearchThread = new Thread(() -> {
+            SearchMatcher matcher = compileSearchMatcher(query, true, requestId);
+            if (matcher == null) return;
+            List<File> filtered = new ArrayList<>();
+            for (File f : candidates) {
+                if (recursiveSearchCancelled || requestId != searchRequestId) return;
+                if (matcher.matches(f.getName())) filtered.add(f);
+            }
+            mainHandler.post(() -> {
+                if (recursiveSearchCancelled || requestId != searchRequestId) return;
+                showRecentFilterResult(filtered);
+            });
+        }, "recent-search");
+        recursiveSearchThread.start();
+    }
+
+    private void showRecentFilterResult(List<File> filtered) {
+        if (recentListAdapter == null) return;
+        if (recentTitle != null) recentTitle.setText(R.string.search_results);
         syncRecentItemsWithFiles(filtered);
-        if (recentListAdapter != null) {
-            recentListAdapter.setRecentMetadata(recentAccessByPath, recentPinnedByPath);
-        }
+        recentListAdapter.setRecentMetadata(recentAccessByPath, recentPinnedByPath);
 
         boolean empty = filtered.isEmpty();
         if (recyclerRecent != null) recyclerRecent.setVisibility(empty ? View.GONE : View.VISIBLE);
@@ -1533,24 +1760,31 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void startRecursiveSearch(String query) {
         cancelRecursiveSearch(false);
+        if (!searchResultsShown) {
+            scrollBeforeSearch = directoryLoadInProgress ? new int[]{restorePosition, restoreOffset} : currentScroll();
+        }
         cancelDirectoryLoad();
         final int requestId = ++searchRequestId;
         recursiveSearchCancelled = false;
         showSearchProgress(true, getString(R.string.searching));
 
-        final String q = query.toLowerCase();
+        final boolean regex = regexSearch;
         final File rootDir = currentDir;
         recursiveSearchThread = new Thread(() -> {
+            SearchMatcher matcher = compileSearchMatcher(query, regex, requestId);
+            if (matcher == null) return;
             List<FileItem> results = new ArrayList<>();
             int[] scanned = new int[]{0};
-            recursiveCollect(rootDir, q, results, scanned, requestId);
+            recursiveCollect(rootDir, matcher, results, scanned, requestId);
             if (recursiveSearchCancelled || requestId != searchRequestId) return;
 
             mainHandler.post(() -> {
                 if (recursiveSearchCancelled || requestId != searchRequestId) return;
                 fileItems.clear();
                 fileItems.addAll(results);
+                setSearchResultsShown(true);
                 if (adapter != null) adapter.notifyDataSetChanged();
+                if (recycler != null) recycler.scrollToPosition(0);
                 boolean empty = fileItems.isEmpty();
                 if (swipeRefresh != null) swipeRefresh.setVisibility(View.VISIBLE);
                 if (emptyView != null)    emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
@@ -1560,7 +1794,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         recursiveSearchThread.start();
     }
 
-    private void recursiveCollect(File dir, String query, List<FileItem> out, int[] scanned, int requestId) {
+    private void recursiveCollect(File dir, SearchMatcher matcher, List<FileItem> out, int[] scanned, int requestId) {
         if (dir == null || recursiveSearchCancelled || requestId != searchRequestId) return;
         File[] files = dir.listFiles();
         if (files == null) return;
@@ -1571,7 +1805,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             if (f.getName().startsWith(".")) continue;
 
             scanned[0]++;
-            if (f.getName().toLowerCase().contains(query)) {
+            if (matcher.matches(f.getName())) {
                 out.add(new FileItem(f));
             }
 
@@ -1585,14 +1819,68 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
 
             if (f.isDirectory()) {
-                recursiveCollect(f, query, out, scanned, requestId);
+                recursiveCollect(f, matcher, out, scanned, requestId);
             }
         }
     }
 
+    /**
+     * Called from a search thread, because a large expression can take seconds to compile.
+     * Returns null, and says so in the search bar, when the text is not a valid expression.
+     */
+    private SearchMatcher compileSearchMatcher(String query, boolean regex, int requestId) {
+        try {
+            return SearchMatcher.create(query, regex);
+        } catch (IllegalArgumentException e) {
+            mainHandler.post(() -> {
+                if (requestId != searchRequestId) return;
+                showSearchProgress(false, "");
+                if (searchStatus != null) {
+                    searchStatus.setText(R.string.search_regex_invalid);
+                    searchStatus.setTextColor(0xFFFF453A);
+                    searchStatus.setVisibility(View.VISIBLE);
+                }
+            });
+            return null;
+        }
+    }
+
+    private void toggleRegexSearch() {
+        regexSearch = !regexSearch;
+        getSharedPreferences(SEARCH_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_REGEX_SEARCH, regexSearch).apply();
+        updateRegexToggle();
+        toast(getString(regexSearch ? R.string.search_regex_on : R.string.search_regex_off));
+    }
+
+    private void updateRegexToggle() {
+        if (searchRegexToggle != null) {
+            int accent = isDark ? 0xFF1E88E5 : 0xFF1565C0;
+            int inactive = isDark ? 0xFF888888 : 0xFF6B6B6B;
+            // Filled when on, outlined when off, so the state shows at a glance.
+            android.graphics.drawable.GradientDrawable chip = new android.graphics.drawable.GradientDrawable();
+            chip.setCornerRadius(dp(8));
+            if (regexSearch) chip.setColor(accent);
+            else chip.setStroke(dp(1), inactive);
+            searchRegexToggle.setBackground(chip);
+            searchRegexToggle.setTextColor(regexSearch ? 0xFFFFFFFF : inactive);
+            searchRegexToggle.setSelected(regexSearch);
+        }
+        if (searchInput != null) {
+            searchInput.setHint(regexSearch ? R.string.search_regex_hint : R.string.search_files);
+        }
+    }
+
     private void showSearchProgress(boolean searching, String status) {
+        // The buttons give way to the progress text, which would not fit next to them.
+        int buttons = searching ? View.GONE : View.VISIBLE;
+        if (searchRegexToggle != null) searchRegexToggle.setVisibility(buttons);
+        for (int id : new int[]{R.id.btn_search_run, R.id.btn_search_help}) {
+            View button = findViewById(id);
+            if (button != null) button.setVisibility(buttons);
+        }
         if (searchProgress != null) searchProgress.setVisibility(searching ? View.VISIBLE : View.GONE);
         if (searchStatus != null) {
+            searchStatus.setTextColor(isDark ? 0xFF888888 : 0xFF6B6B6B);
             searchStatus.setVisibility(searching ? View.VISIBLE : View.GONE);
             if (searching) searchStatus.setText(status);
         }
@@ -1601,7 +1889,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void cancelRecursiveSearch(boolean notifyUser) {
         recursiveSearchCancelled = true;
-        mainHandler.removeCallbacks(deferredSearch);
         searchRequestId++;
 
         if (recursiveSearchThread != null) {
@@ -1618,8 +1905,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private void updateBreadcrumb() {
         if (currentDir == null || breadcrumbScroll == null) return;
         try {
-            File root = Environment.getExternalStorageDirectory();
-            boolean isRoot = currentDir.equals(root);
+            updateVolumeRows();
+            final StorageVolumes.Volume volume = StorageVolumes.containing(volumes, currentDir);
+            File root = volume != null ? volume.dir : Environment.getExternalStorageDirectory();
+            // The internal storage needs no path at its top; a drive says there which one it is.
+            boolean isRoot = currentDir.equals(root) && volume == null;
             breadcrumbScroll.setVisibility(isRoot ? View.GONE : View.VISIBLE);
             if (isRoot || breadcrumbContainer == null) return;
 
@@ -1649,7 +1939,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             for (int i = 0; i < parts.size(); i++) {
                 final File part = parts.get(i);
                 boolean isLast = (i == parts.size() - 1);
-                String label = part.equals(root) ? getString(R.string.internal_short) : part.getName();
+                String label = !part.equals(root) ? part.getName()
+                        : volume != null ? volume.label : getString(R.string.internal_short);
                 String segmentText = isLast ? label : (label + "  ›  ");
 
                 int segmentChars = segmentText.length();
@@ -1677,13 +1968,282 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         } catch (Exception e) { Log.e(TAG, "breadcrumb", e); }
     }
 
+    // ─────────────────────── USB DRIVES AND SD CARDS ─────────────────
+
+    /** Keeps the list of connected drives current while this screen exists. */
+    private void watchVolumes() {
+        refreshVolumes();
+        StorageManager manager = getSystemService(StorageManager.class);
+        if (manager != null) {
+            volumeCallback = new StorageManager.StorageVolumeCallback() {
+                @Override
+                public void onStateChanged(StorageVolume volume) {
+                    refreshVolumes();
+                }
+            };
+            manager.registerStorageVolumeCallback(getMainExecutor(), volumeCallback);
+        }
+        // A drive pulled out without being ejected is not reported as a change of state.
+        usbDetachedReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                refreshVolumes();
+                // The system takes a moment to drop the volume.
+                mainHandler.postDelayed(MainActivity.this::refreshVolumes, 1500);
+            }
+        };
+        ContextCompat.registerReceiver(this, usbDetachedReceiver,
+                new IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    private void stopWatchingVolumes() {
+        StorageManager manager = getSystemService(StorageManager.class);
+        if (manager != null && volumeCallback != null) manager.unregisterStorageVolumeCallback(volumeCallback);
+        volumeCallback = null;
+        if (usbDetachedReceiver != null) unregisterReceiver(usbDetachedReceiver);
+        usbDetachedReceiver = null;
+    }
+
+    private void refreshVolumes() {
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            StorageVolumes.Volume shown = StorageVolumes.containing(volumes, currentDir);
+            volumes = StorageVolumes.removable(this);
+            if (shown != null && StorageVolumes.containing(volumes, currentDir) == null) {
+                leaveRemovedVolume(shown);
+            } else {
+                dropBackEntriesThatNoLongerExist();
+                updateVolumeRows();
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "refreshVolumes", e);
+        }
+    }
+
+    /** The drive on screen was ejected or pulled out: nothing of it can be shown any more. */
+    private void leaveRemovedVolume(StorageVolumes.Volume volume) {
+        cancelRecursiveSearch(false);
+        if (searchBar != null && searchBar.getVisibility() == View.VISIBLE) hideSearchBar();
+        navigateToStorageRoot();
+        toast(getString(R.string.volume_removed, volume.label));
+    }
+
+    private void dropBackEntriesThatNoLongerExist() {
+        // Only folders outside the internal storage are checked: a drive goes away as a whole.
+        String internal = Environment.getExternalStorageDirectory().getAbsolutePath();
+        backStack.removeIf(entry -> !entry.dir.getAbsolutePath().startsWith(internal) && !entry.dir.isDirectory());
+    }
+
+    /** A row for each connected drive, at the top of the internal storage. */
+    private void updateVolumeRows() {
+        if (volumeRows == null) return;
+        boolean atInternalRoot = currentDir != null && currentDir.equals(Environment.getExternalStorageDirectory())
+                && !searchResultsShown;
+        volumeRows.removeAllViews();
+        if (!atInternalRoot || volumes.isEmpty()) {
+            volumeRows.setVisibility(View.GONE);
+            return;
+        }
+        int textPrimary = isDark ? 0xFFFFFFFF : 0xFF1C1C1E;
+        int textSec = isDark ? 0xFF888888 : 0xFF6B6B6B;
+        int accent = isDark ? 0xFF1E88E5 : 0xFF1565C0;
+        for (final StorageVolumes.Volume volume : volumes) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(60));
+            row.setPadding(dp(20), dp(6), dp(12), dp(6));
+            row.setBackgroundResource(resolveSelectableBackground());
+            row.setOnClickListener(v -> openVolume(volume.dir));
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(R.drawable.ic_usb);
+            icon.setColorFilter(accent);
+            row.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            TextView name = new TextView(this);
+            name.setText(volume.label);
+            name.setTextColor(textPrimary);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * uiScale);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(name);
+            long total = volume.dir.getTotalSpace();
+            if (total > 0) {
+                TextView space = new TextView(this);
+                space.setText(getString(R.string.volume_free_space,
+                        TrashManager.formatSize(volume.dir.getUsableSpace()), TrashManager.formatSize(total)));
+                space.setTextColor(textSec);
+                space.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * uiScale);
+                texts.addView(space);
+            }
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            textParams.setMarginStart(dp(16));
+            row.addView(texts, textParams);
+
+            ImageView chevron = new ImageView(this);
+            chevron.setImageResource(R.drawable.ic_chevron_right);
+            chevron.setColorFilter(textSec);
+            row.addView(chevron, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+            volumeRows.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        volumeRows.setVisibility(View.VISIBLE);
+    }
+
+    private int resolveSelectableBackground() {
+        TypedValue value = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true);
+        return value.resourceId;
+    }
+
+    /** Goes to the top of a drive. Back returns to where the user was. */
+    private void openVolume(File dir) {
+        if (dir.equals(currentDir) && !searchResultsShown) return;
+        if (currentDir != null) backStack.push(new BackEntry(currentDir, currentScroll()));
+        if (searchBar != null && searchBar.getVisibility() == View.VISIBLE) hideSearchBar();
+        loadDirectory(dir, RecyclerView.NO_POSITION, 0);
+        exitSelectionMode();
+    }
+
+    /** The system asked to have a storage shown: the "Explore" action of its notification. */
+    private void openStorageRoot(Uri root) {
+        final File dir = StorageVolumes.directoryOfRoot(this, root);
+        if (dir == null || !dir.isDirectory()) {
+            toast(getString(R.string.volume_open_error));
+            return;
+        }
+        // Posted: on a fresh start the first folder is loaded after this, and would replace it.
+        mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            selectTab(TAB_STORAGE);
+            refreshVolumes();
+            openVolume(dir);
+        });
+    }
+
+    private boolean isOnRemovableVolume(List<File> files) {
+        List<StorageVolumes.Volume> current = StorageVolumes.removable(this);
+        for (File file : files) {
+            if (StorageVolumes.containing(current, file) != null) return true;
+        }
+        return false;
+    }
+
     // ─────────────────────── NAVIGATION ──────────────────────────────
 
+    /**
+     * A place to go back to: a folder with the position of its list, or, when {@code query} is set,
+     * the results of a search made from that folder.
+     */
+    private static final class BackEntry {
+        final File dir;
+        final int position;
+        final int offset;
+        final String query;
+        final boolean regex;
+        final List<FileItem> results;
+        final int[] folderScroll;
+
+        BackEntry(File dir, int[] scroll) {
+            this(dir, scroll, null, false, null, null);
+        }
+
+        BackEntry(File dir, int[] scroll, String query, boolean regex, List<FileItem> results, int[] folderScroll) {
+            this.dir = dir;
+            this.position = scroll[0];
+            this.offset = scroll[1];
+            this.query = query;
+            this.regex = regex;
+            this.results = results;
+            this.folderScroll = folderScroll;
+        }
+    }
+
     private void navigateTo(File dir) {
-        backStack.push(currentDir);
+        if (searchResultsShown) {
+            backStack.push(new BackEntry(currentDir, currentScroll(), submittedQuery, regexSearch,
+                    new ArrayList<>(fileItems), scrollBeforeSearch));
+            hideSearchBar();
+        } else {
+            backStack.push(new BackEntry(currentDir, currentScroll()));
+        }
         RecentManager.add(this, dir.getAbsolutePath());
-        loadDirectory(dir);
+        loadDirectory(dir, RecyclerView.NO_POSITION, 0);
         exitSelectionMode();
+    }
+
+    /** Back to the results of a search, as they were left, without searching again. */
+    private void showSearchResults(BackEntry entry) {
+        cancelRecursiveSearch(false);
+        cancelDirectoryLoad();
+        exitSelectionMode();
+        currentDir = entry.dir;
+        restorePosition = RecyclerView.NO_POSITION;
+        scrollBeforeSearch = entry.folderScroll;
+        submittedQuery = entry.query;
+        if (regexSearch != entry.regex) {
+            regexSearch = entry.regex;
+            getSharedPreferences(SEARCH_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_REGEX_SEARCH, regexSearch).apply();
+        }
+        updateRegexToggle();
+        if (searchBar != null) searchBar.setVisibility(View.VISIBLE);
+        if (searchInput != null) {
+            searchInput.setText(entry.query);
+            searchInput.setSelection(entry.query.length());
+        }
+        updateSearchHistory();
+
+        fileItems.clear();
+        fileItems.addAll(entry.results);
+        setSearchResultsShown(true);
+        if (adapter != null) adapter.notifyDataSetChanged();
+        if (entry.position >= 0 && !fileItems.isEmpty() && recycler != null
+                && recycler.getLayoutManager() instanceof LinearLayoutManager) {
+            ((LinearLayoutManager) recycler.getLayoutManager())
+                    .scrollToPositionWithOffset(Math.min(entry.position, fileItems.size() - 1), entry.offset);
+        }
+        if (swipeRefresh != null) {
+            swipeRefresh.setRefreshing(false);
+            swipeRefresh.setVisibility(View.VISIBLE);
+        }
+        if (emptyView != null) emptyView.setVisibility(fileItems.isEmpty() ? View.VISIBLE : View.GONE);
+        updateBreadcrumb();
+        updatePasteBar();
+        dropResultsThatNoLongerExist();
+    }
+
+    private void dropResultsThatNoLongerExist() {
+        final int requestId = ++searchRequestId;
+        final List<FileItem> shown = new ArrayList<>(fileItems);
+        new Thread(() -> {
+            List<FileItem> existing = new ArrayList<>();
+            for (FileItem item : shown) {
+                if (requestId != searchRequestId) return;
+                if (item.getFile().exists()) existing.add(item);
+            }
+            if (existing.size() == shown.size()) return;
+            mainHandler.post(() -> {
+                if (requestId != searchRequestId || !searchResultsShown) return;
+                fileItems.clear();
+                fileItems.addAll(existing);
+                if (adapter != null) adapter.notifyDataSetChanged();
+                if (emptyView != null) emptyView.setVisibility(fileItems.isEmpty() ? View.VISIBLE : View.GONE);
+            });
+        }, "results-check").start();
+    }
+
+    private void setSearchResultsShown(boolean shown) {
+        searchResultsShown = shown;
+        updateVolumeRows();
+        if (pageTitle != null) {
+            pageTitle.setText(shown ? R.string.search_results
+                    : isPickerMode ? R.string.select_file : R.string.storage);
+        }
     }
 
     private void navigateToStorageRoot() {
@@ -1724,7 +2284,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         FileAdapter activeAdapter = getActiveAdapter();
         if (activeAdapter != null && activeAdapter.isSelectionMode()) { exitSelectionMode(); return; }
         if (searchBar != null && searchBar.getVisibility() == View.VISIBLE) { toggleSearch(); return; }
-        if (!backStack.isEmpty()) { loadDirectory(backStack.pop()); return; }
+        if (!backStack.isEmpty()) {
+            BackEntry entry = backStack.pop();
+            if (entry.query != null) showSearchResults(entry);
+            else loadDirectory(entry.dir, entry.position, entry.offset);
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -1852,7 +2417,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         if (isRecentTab) {
             // RECENTES: Enviar | Abrir/Reproducir | Localizar | Mover | Copiar | Eliminar/Quitar | Renombrar | Fijar/Desfijar
-            setVis(R.id.action_send,       selectionMode && !allDirs);
+            setVis(R.id.action_send,       selectionMode);
             setVis(R.id.action_open_with,  selectionMode && showPlay); // Reproducir: multi-playable only
             setVis(R.id.action_play,       selectionMode && hasSingleItem); // Localizar: single item only
             setVis(R.id.action_select_all, false);
@@ -1884,7 +2449,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             boolean showRename = hasSingleItem;
             boolean showPinFolder = allDirs;
 
-            setVis(R.id.action_send,       selectionMode && !allDirs);
+            setVis(R.id.action_send,       selectionMode);
             setVis(R.id.action_open_with,  selectionMode && hasSingleFile);
             setVis(R.id.action_play,       selectionMode && (showPlay || showPinFolder));
             setVis(R.id.action_select_all, false);
@@ -2035,6 +2600,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             toast(getString(R.string.no_items_selected));
             return;
         }
+        // The trash is in the phone: a drive's items would be copied into it.
+        if (isOnRemovableVolume(sel)) {
+            showDeleteForeverWarningForSelection(sel);
+            return;
+        }
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.confirm_delete_title)
@@ -2161,16 +2731,419 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             toast(getString(R.string.no_items_selected));
             return;
         }
-        // Directories cannot be shared via standard Android intents — skip them.
-        List<File> shareable = new ArrayList<>();
-        for (File f : sel) { if (f.exists() && f.isFile()) shareable.add(f); }
-        if (shareable.isEmpty()) {
-            toast(getString(R.string.cannot_share_directories));
+        final List<File> items = new ArrayList<>();
+        boolean hasFolder = false;
+        for (File f : sel) {
+            if (!f.exists()) continue;
+            items.add(f);
+            if (f.isDirectory()) hasFolder = true;
+        }
+        if (items.isEmpty()) {
+            toast(getString(R.string.error_sharing_selection));
             return;
         }
-        if (shareable.size() < sel.size()) {
-            toast(getString(R.string.sharing_files_only_warning));
+        if (!hasFolder) {
+            launchShare(items);
+            return;
         }
+        // Folders cannot travel through a share intent, so the selection is packed into one ZIP.
+        showNameDialog(R.string.share_zip_name_title, R.string.send, defaultZipName(items), name -> {
+            String zipName = name.toLowerCase(Locale.ROOT).endsWith(".zip") ? name : name + ".zip";
+            zipAndShare(items, zipName);
+        });
+    }
+
+    private String defaultZipName(List<File> items) {
+        if (items.size() == 1) return items.get(0).getName() + ".zip";
+        File parent = items.get(0).getParentFile();
+        for (File item : items) {
+            if (parent == null || !parent.equals(item.getParentFile())) {
+                parent = null;
+                break;
+            }
+        }
+        boolean named = parent != null && !parent.equals(Environment.getExternalStorageDirectory())
+                && !parent.getName().isEmpty();
+        return (named ? parent.getName() : getString(R.string.share_zip_default_name)) + ".zip";
+    }
+
+    private void zipAndShare(List<File> items, String zipName) {
+        cleanupSharedZips();
+        final File zipDir = new File(getSharedZipsDir(), String.valueOf(System.currentTimeMillis()));
+        final File zip = new File(zipDir, zipName);
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final ProgressDialogHolder holder = showProgressDialog(R.string.compressing_folders, 1, cancelled);
+
+        new Thread(() -> {
+            String error = null;
+            try {
+                int totalUnits = Math.max(1, countWorkUnits(items));
+                mainHandler.post(() -> updateProgressDialogTotal(holder, totalUnits));
+
+                long needed = 0;
+                for (File item : items) needed += FolderZipper.sizeOf(item);
+                if (!zipDir.mkdirs() && !zipDir.isDirectory()) {
+                    throw new IOException("Cannot create " + zipDir);
+                }
+                if (zipDir.getUsableSpace() < needed) {
+                    error = getString(R.string.share_zip_no_space);
+                } else {
+                    int[] processedUnits = new int[]{0};
+                    FolderZipper.zip(items, zip, cancelled, () -> addProgressUnits(1, holder, processedUnits));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "zipAndShare", e);
+                error = getString(R.string.share_zip_error);
+            }
+
+            final String errorFinal = error;
+            mainHandler.post(() -> {
+                dismissProgressDialog(holder);
+                if (cancelled.get() || errorFinal != null) {
+                    FileOperations.delete(zipDir);
+                    toast(cancelled.get() ? getString(R.string.operation_cancelled) : errorFinal);
+                    return;
+                }
+                if (isFinishing() || isDestroyed()) return;
+                // Asked about in onResume, when the user comes back from the app it was sent to.
+                sharedZipToReview = zip;
+                sharedZipKeepDir = items.get(0).getParentFile();
+                if (!launchShare(Collections.singletonList(zip))) {
+                    sharedZipToReview = null;
+                    FileOperations.delete(zipDir);
+                }
+            });
+        }, "zip-share").start();
+    }
+
+    /** The app cannot know when the other app has finished reading the ZIP, so the user decides. */
+    private void askWhatToDoWithSharedZip() {
+        final File zip = sharedZipToReview;
+        final File keepDir = sharedZipKeepDir != null ? sharedZipKeepDir
+                : Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        sharedZipToReview = null;
+        sharedZipKeepDir = null;
+        if (zip == null || !zip.isFile()) return;
+
+        new AlertDialog.Builder(this)
+                .setTitle(zip.getName())
+                .setMessage(getString(R.string.share_zip_after_message, folderLabel(keepDir)))
+                .setPositiveButton(R.string.share_zip_keep, (d, w) -> keepSharedZip(zip, keepDir))
+                .setNegativeButton(R.string.delete, (d, w) -> {
+                    FileOperations.delete(zip.getParentFile());
+                    toast(getString(R.string.share_zip_deleted));
+                })
+                .show();
+    }
+
+    private void keepSharedZip(File zip, File keepDir) {
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final ProgressDialogHolder holder = showProgressDialog(R.string.moving_files, 1, cancelled);
+
+        new Thread(() -> {
+            String error = null;
+            try {
+                moveSourceWithProgress(zip, keepDir, cancelled, holder, new int[]{0});
+            } catch (Exception e) {
+                Log.e(TAG, "keepSharedZip", e);
+                error = e.getMessage() == null ? getString(R.string.unknown_reason) : e.getMessage();
+            }
+
+            final String errorFinal = error;
+            mainHandler.post(() -> {
+                dismissProgressDialog(holder);
+                if (cancelled.get()) {
+                    toast(getString(R.string.operation_cancelled));
+                } else if (errorFinal != null) {
+                    toast(getString(R.string.share_zip_keep_error, errorFinal));
+                } else {
+                    FileOperations.delete(zip.getParentFile());
+                    toast(getString(R.string.share_zip_kept, folderLabel(keepDir)));
+                    if (currentTab == TAB_STORAGE && keepDir.equals(currentDir)) {
+                        exitSelectionMode();
+                        loadDirectory(currentDir);
+                    }
+                }
+            });
+        }, "keep-zip").start();
+    }
+
+    private String folderLabel(File dir) {
+        return dir.equals(Environment.getExternalStorageDirectory())
+                ? getString(R.string.internal_storage) : dir.getName();
+    }
+
+    private File getSharedZipsDir() {
+        File cache = getExternalCacheDir();
+        return new File(cache != null ? cache : getCacheDir(), "shared_zips");
+    }
+
+    private void cleanupSharedZips() {
+        try {
+            long now = System.currentTimeMillis();
+            FolderZipper.removeSharesOlderThan(getSharedZipsDir(), now - SHARED_ZIP_KEEP_MS);
+            FolderZipper.removeSharesOlderThan(ZipActivity.incomingZipsDir(this), now - INCOMING_ZIP_KEEP_MS);
+            FolderZipper.removeSharesOlderThan(ZipActivity.openedFilesDir(this), now - SHARED_ZIP_KEEP_MS);
+        } catch (Exception e) {
+            Log.w(TAG, "cleanupSharedZips", e);
+        }
+    }
+
+    // ─────────────────────── ZIP: PREVIEW AND EXTRACT ────────────────
+
+    private static boolean isZipName(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".zip");
+    }
+
+    private void openZipPreview(File zip, String displayName, boolean external) {
+        cleanupSharedZips();
+        Intent preview = new Intent(this, ZipActivity.class);
+        preview.putExtra(ZipActivity.EXTRA_ZIP_PATH, zip.getAbsolutePath());
+        preview.putExtra(ZipActivity.EXTRA_ZIP_NAME, displayName);
+        preview.putExtra(ZipActivity.EXTRA_EXTERNAL, external);
+        previewedExternalZip = external ? zip : null;
+        startActivityForResult(preview, REQ_ZIP_PREVIEW);
+    }
+
+    private void handleZipPreviewResult(int resultCode, Intent data) {
+        File external = previewedExternalZip;
+        previewedExternalZip = null;
+        String action = resultCode == RESULT_OK && data != null ? data.getStringExtra(ZipActivity.EXTRA_ACTION) : null;
+        String path = data == null ? null : data.getStringExtra(ZipActivity.EXTRA_ZIP_PATH);
+        if (action == null || path == null) {
+            // Preview closed without choosing: a received ZIP has no further use.
+            if (external != null) FileOperations.delete(external.getParentFile());
+            return;
+        }
+        File zip = new File(path);
+        // A ZIP found inside the previewed one was chosen instead: the received copy has no further use.
+        if (external != null && !external.equals(zip)) FileOperations.delete(external.getParentFile());
+        String name = data.getStringExtra(ZipActivity.EXTRA_ZIP_NAME);
+        if (name == null) name = zip.getName();
+        String folder = data.getStringExtra(ZipActivity.EXTRA_FOLDER);
+        if (folder == null) folder = "";
+
+        if (ZipActivity.ACTION_CHOOSE_DESTINATION.equals(action)) {
+            discardPendingZip();
+            pendingZip = zip;
+            pendingZipName = name;
+            pendingZipFolder = folder;
+            selectTab(TAB_STORAGE);
+            updatePasteBar();
+            toast(getString(R.string.zip_choose_destination_hint));
+            return;
+        }
+        File destDir = zip.getParentFile();
+        if (destDir == null) return;
+        extractZip(zip, name, folder, destDir, null);
+    }
+
+    /** The ZIP that waits in the bottom bar goes into a new folder in the folder on screen. */
+    private void extractPendingZip() {
+        if (pendingZip == null || currentDir == null) return;
+        extractZip(pendingZip, pendingZipName, pendingZipFolder, currentDir, this::discardPendingZip);
+    }
+
+    /** The pending ZIP, with the folder of it that will be extracted when it is not all of it. */
+    private String pendingZipTitle() {
+        return pendingZipFolder.isEmpty() ? pendingZipName
+                : pendingZipName + "  ›  " + pendingZipFolder.replace("/", "  ›  ");
+    }
+
+    private void discardPendingZip() {
+        if (pendingZip != null) FileOperations.delete(pendingZip.getParentFile());
+        pendingZip = null;
+        pendingZipName = null;
+        pendingZipFolder = "";
+        updatePasteBar();
+    }
+
+    /**
+     * Unpacks a folder of the ZIP ("" for all of it) into a new folder inside {@code destDir},
+     * named after the folder of the ZIP, or after the ZIP when it is all of it.
+     */
+    private void extractZip(File zip, String zipName, String subfolder, File destDir, Runnable onSuccess) {
+        final String folderName = ZipActivity.extractedFolderName(zipName, subfolder);
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final ProgressDialogHolder holder = showProgressDialog(R.string.zip_extracting, 1, cancelled);
+
+        new Thread(() -> {
+            int error = 0;
+            List<File> created = null;
+            try {
+                List<ZipExtractor.Entry> entries = ZipExtractor.under(subfolder, ZipExtractor.list(zip));
+                int files = 0;
+                for (ZipExtractor.Entry entry : entries) {
+                    if (!entry.directory) files++;
+                }
+                final int totalUnits = Math.max(1, files);
+                mainHandler.post(() -> updateProgressDialogTotal(holder, totalUnits));
+
+                if (destDir.getUsableSpace() < ZipExtractor.totalSize(entries)) {
+                    error = R.string.zip_no_space;
+                } else {
+                    int[] processedUnits = new int[]{0};
+                    created = ZipExtractor.extract(zip, subfolder, destDir, folderName, cancelled,
+                            () -> addProgressUnits(1, holder, processedUnits));
+                }
+            } catch (ZipExtractor.EncryptedZipException e) {
+                error = R.string.zip_encrypted;
+            } catch (ZipExtractor.UnsafeZipException e) {
+                error = R.string.zip_unsafe;
+            } catch (Exception e) {
+                Log.e(TAG, "extractZip", e);
+                error = R.string.zip_extract_error;
+            }
+
+            final int errorFinal = error;
+            final List<File> createdFinal = created;
+            mainHandler.post(() -> {
+                dismissProgressDialog(holder);
+                if (errorFinal != 0) {
+                    toast(getString(errorFinal));
+                    return;
+                }
+                if (createdFinal == null) {
+                    toast(getString(R.string.operation_cancelled));
+                    return;
+                }
+                toast(getString(R.string.zip_extracted, createdFinal.get(0).getName()));
+                if (onSuccess != null) onSuccess.run();
+                if (currentTab == TAB_STORAGE && destDir.equals(currentDir)) {
+                    exitSelectionMode();
+                    loadDirectory(currentDir);
+                }
+            });
+        }, "zip-extract").start();
+    }
+
+    /** A file another app asked to open: a ZIP is previewed, anything else is offered to be saved. */
+    private void handleViewedUri(Uri uri, String intentType) {
+        if (StorageVolumes.ROOT_MIME_TYPE.equals(intentType)) {
+            openStorageRoot(uri);
+            return;
+        }
+        File local = localFileOf(uri);
+        if (local != null && (isZipName(local.getName()) || isUnnamedZip(local.getName(), uri))) {
+            RecentManager.add(this, local.getAbsolutePath());
+            File parent = local.getParentFile();
+            // Posted: on a fresh start the first folder is loaded after this, and would replace it.
+            mainHandler.post(() -> {
+                selectTab(TAB_STORAGE);
+                if (parent != null && parent.isDirectory()) loadDirectory(parent);
+            });
+            openZipPreview(local, local.getName(), false);
+            return;
+        }
+
+        final String name = local != null ? local.getName() : resolveSharedDisplayName(uri);
+        String type = intentType;
+        if (type == null) {
+            try {
+                type = getContentResolver().getType(uri);
+            } catch (Exception ignored) {
+            }
+        }
+        final boolean declaredZip = isZipName(name)
+                || "application/zip".equals(type) || "application/x-zip-compressed".equals(type);
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final ProgressDialogHolder holder = showProgressDialog(R.string.zip_opening, 1, cancelled);
+
+        new Thread(() -> {
+            final boolean zip = declaredZip || isUnnamedZip(name, uri);
+            final File dir = new File(ZipActivity.incomingZipsDir(this), String.valueOf(System.currentTimeMillis()));
+            final File target = new File(dir, zipNameFor(name));
+            boolean failed = false;
+            if (zip) {
+                try {
+                    if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException("Cannot create " + dir);
+                    copyUriToFile(uri, target, cancelled);
+                } catch (Exception e) {
+                    if (!cancelled.get()) Log.e(TAG, "handleViewedUri", e);
+                    failed = true;
+                }
+            }
+
+            final boolean failedFinal = failed;
+            mainHandler.post(() -> {
+                dismissProgressDialog(holder);
+                if (isFinishing() || isDestroyed() || cancelled.get() || failedFinal) {
+                    FileOperations.delete(dir);
+                    if (failedFinal && !cancelled.get()) toast(getString(R.string.zip_open_error));
+                    return;
+                }
+                if (zip) {
+                    openZipPreview(target, target.getName(), true);
+                } else {
+                    incomingSharedItems.clear();
+                    incomingSharedTexts.clear();
+                    incomingSharedItems.add(new IncomingSharedItem(uri, name));
+                    notifyIncomingSharedReady();
+                }
+            });
+        }, "viewed-file").start();
+    }
+
+    /** The file behind a URI, when it is one this app can read directly. */
+    private File localFileOf(Uri uri) {
+        String path = null;
+        if ("file".equals(uri.getScheme())) {
+            path = uri.getPath();
+        } else if ("content".equals(uri.getScheme())) {
+            try (Cursor c = getContentResolver().query(
+                    uri, new String[]{MediaStore.MediaColumns.DATA}, null, null, null)) {
+                if (c != null && c.moveToFirst()) path = c.getString(0);
+            } catch (Exception ignored) {
+            }
+        }
+        if (path == null || path.trim().isEmpty()) return null;
+        File file = new File(path);
+        try {
+            file = file.getCanonicalFile();
+        } catch (IOException ignored) {
+        }
+        return file.isFile() && file.canRead() ? file : null;
+    }
+
+    /**
+     * Some apps hand a ZIP over without a name or type that says so; its content tells. Files with
+     * another extension are left alone: documents and APKs are ZIPs inside, but not to the user.
+     */
+    private boolean isUnnamedZip(String name, Uri uri) {
+        boolean hasOwnExtension = name != null && name.matches(".*\\.[A-Za-z0-9]{1,5}") && !isGenericName(name);
+        return !hasOwnExtension && startsLikeZip(uri);
+    }
+
+    /** ".bin" is the extension a generic file gets when it comes without one. */
+    private static boolean isGenericName(String name) {
+        return name.toLowerCase(Locale.ROOT).endsWith(".bin");
+    }
+
+    private static String zipNameFor(String name) {
+        if (isZipName(name)) return name;
+        String base = isGenericName(name) && name.length() > 4 ? name.substring(0, name.length() - 4) : name;
+        return base + ".zip";
+    }
+
+    /** ZIP files begin with "PK". */
+    private boolean startsLikeZip(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return false;
+            byte[] head = new byte[4];
+            int read = 0;
+            while (read < head.length) {
+                int n = in.read(head, read, head.length - read);
+                if (n < 0) break;
+                read += n;
+            }
+            return read == 4 && head[0] == 'P' && head[1] == 'K'
+                    && ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean launchShare(List<File> shareable) {
         try {
             ArrayList<Uri> uris = new ArrayList<>();
             for (File f : shareable) {
@@ -2178,7 +3151,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
             if (uris.isEmpty()) {
                 toast(getString(R.string.error_sharing_selection));
-                return;
+                return false;
             }
 
             Intent i;
@@ -2203,9 +3176,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(Intent.createChooser(i, getString(R.string.share_via)));
+            return true;
         } catch (Exception e) {
-            Log.e(TAG, "shareSelectedFiles", e);
+            Log.e(TAG, "launchShare", e);
             toast(getString(R.string.error_sharing_selection));
+            return false;
         }
     }
 
@@ -2880,7 +3855,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 adapter.setFastScrollLabelMode(sortMode == SORT_DATE ? FileAdapter.LABEL_DATE
                         : sortMode == SORT_SIZE ? FileAdapter.LABEL_SIZE : FileAdapter.LABEL_INITIAL);
             }
-            if (currentDir != null) loadDirectory(currentDir);
+            // A new order puts other rows in the same place, so the list starts from the top.
+            if (currentDir != null) loadDirectory(currentDir, RecyclerView.NO_POSITION, 0);
             return true;
         });
         p.show();
@@ -2942,6 +3918,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                     pasteLabel.setText(getString(R.string.shared_texts_ready, incomingSharedTexts.size()));
                 }
             }
+        } else if (pendingZip != null) {
+            pasteBar.setVisibility(View.VISIBLE);
+            if (pasteBtn != null) pasteBtn.setText(R.string.zip_extract);
+            if (pasteLabel != null) pasteLabel.setText(getString(R.string.zip_pending_label, pendingZipTitle()));
         } else {
             pasteBar.setVisibility(View.GONE);
             if (pasteBtn != null) {
@@ -2957,6 +3937,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         if (!incomingSharedTexts.isEmpty()) {
             importSharedTextsToCurrentDirectory();
+            return;
+        }
+        if (clipboardFiles.isEmpty() && pendingZip != null) {
+            extractPendingZip();
             return;
         }
 
@@ -3074,7 +4058,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     /**
      * Called on onCreate and onResume. Handles:
-     *  - ACTION_VIEW: register the file in Recents and open it, navigating to its parent.
+     *  - ACTION_VIEW: a ZIP is previewed; any other file is offered to be saved.
      *  - ACTION_GET_CONTENT: enter picker mode so tapping a file returns it to the caller.
      */
     private void handleIncomingViewIntent() {
@@ -3093,37 +4077,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
             if (Intent.ACTION_VIEW.equals(action)) {
                 Uri data = intent.getData();
-                if (data == null) return;
-
-                // Resolve to a File path
-                String path = null;
-                if ("file".equals(data.getScheme())) {
-                    path = data.getPath();
-                } else if ("content".equals(data.getScheme())) {
-                    // Try DATA column first
-                    try (android.database.Cursor c = getContentResolver().query(
-                            data, new String[]{android.provider.MediaStore.MediaColumns.DATA},
-                            null, null, null)) {
-                        if (c != null && c.moveToFirst()) path = c.getString(0);
-                    } catch (Exception ignored) {}
-                }
-
-                if (path == null || path.trim().isEmpty()) return;
-                File file = new File(path);
-                if (!file.exists()) return;
-
-                // Register in Recents (add to top — it's a fresh open from outside)
-                RecentManager.add(this, file.getAbsolutePath());
-
-                // Navigate to the file's parent in Storage tab and open the file
-                selectTab(TAB_STORAGE);
-                if (file.getParentFile() != null && file.getParentFile().exists()) {
-                    loadDirectory(file.getParentFile());
-                }
-                openFile(file);
-
-                // Consume the intent so onResume doesn't re-trigger
+                String type = intent.getType();
+                // Consumed first: onResume calls this again and must not handle the file twice.
                 setIntent(new Intent(this, MainActivity.class));
+                if (data != null) handleViewedUri(data, type);
             }
         } catch (Exception e) { Log.e(TAG, "handleIncomingViewIntent", e); }
     }
@@ -3132,7 +4089,13 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (intent == null) return;
         String startPath = intent.getStringExtra("EXTRA_START_PATH");
         if (startPath == null || startPath.isEmpty()) return;
-        File dir = new File(startPath);
+        File requested = new File(startPath);
+        try {
+            // /sdcard/... and /storage/emulated/0/... are the same folder; browse it under one path.
+            requested = requested.getCanonicalFile();
+        } catch (IOException ignored) {
+        }
+        final File dir = requested;
         if (dir.exists() && dir.isDirectory()) {
             mainHandler.post(() -> {
                 selectTab(TAB_STORAGE);
@@ -3239,6 +4202,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void showRenameBeforeSaveDialog(String currentName, java.util.function.Consumer<String> onConfirmed) {
+        showNameDialog(R.string.rename_before_save_title, R.string.save_here, currentName, onConfirmed);
+    }
+
+    private void showNameDialog(int titleRes, int confirmRes, String currentName,
+                                java.util.function.Consumer<String> onConfirmed) {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(20), dp(12), dp(20), dp(4));
@@ -3249,10 +4217,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         layout.addView(nameInput);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.rename_before_save_title)
+                .setTitle(titleRes)
                 .setView(layout)
                 .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.save_here, null)
+                .setPositiveButton(confirmRes, null)
                 .create();
 
         dialog.setOnShowListener(d -> {
@@ -3947,6 +4915,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void moveToTrash(File file) {
+        if (isOnRemovableVolume(Collections.singletonList(file))) {
+            showDeleteForeverWarningForSingle(file);
+            return;
+        }
         // When buttons stack vertically the order is Positive (top) → Negative → Neutral (bottom).
         // Desired order: Eliminar definitivamente / Cancelar / Mover a la papelera.
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -3981,6 +4953,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         try {
             if (".apk".equals(getExtensionKey(file))) {
                 confirmAndInstallApk(file);
+                return;
+            }
+            if (isZipName(file.getName())) {
+                openZipPreview(file, file.getName(), false);
                 return;
             }
 
@@ -4525,7 +5501,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         DefaultAppsManager.add(this, getExtensionKey(sourceFile), pkg, label != null ? label.toString() : pkg);
     }
 
-    private String getExtensionKey(File file) {
+    static String getExtensionKey(File file) {
         if (file == null) return "*";
         String name = file.getName();
         int dot = name.lastIndexOf('.');
@@ -4544,7 +5520,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         } catch (Exception e) { Log.e(TAG, "shareFile", e); toast(getString(R.string.error_sharing)); }
     }
 
-    private String getMimeType(File file) {
+    static String getMimeType(File file) {
         String ext = file.getName().contains(".")
                 ? file.getName().substring(file.getName().lastIndexOf('.') + 1) : "";
         String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase());
@@ -4745,13 +5721,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (searchBar == null) return;
         if (searchBar.getVisibility() == View.VISIBLE) {
             cancelRecursiveSearch(false);
-            searchBar.setVisibility(View.GONE);
-            if (searchInput != null) searchInput.setText("");
-            // Hide keyboard
-            if (searchInput != null) {
-                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
-            }
+            hideSearchBar();
             if (currentTab == TAB_RECENT) {
                 loadRecentFiles();
             } else if (currentDir != null) {
@@ -4759,6 +5729,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
         } else {
             searchBar.setVisibility(View.VISIBLE);
+            updateSearchHistory();
             if (searchInput != null) {
                 searchInput.requestFocus();
                 // Show keyboard automatically
@@ -4772,6 +5743,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     @Override
     protected void onDestroy() {
+        stopWatchingVolumes();
         cancelRecursiveSearch(false);
         cancelDirectoryLoad();
         if (autoRecentScanThread != null) {

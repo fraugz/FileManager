@@ -52,6 +52,33 @@
             android:imeOptions="actionSearch" android:inputType="text"
             android:paddingStart="12dp" android:paddingEnd="12dp"
             android:singleLine="true" android:textSize="14sp"/>
+        <ImageButton android:id="@+id/btn_search_run"
+            android:layout_width="38dp" android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_search"
+            android:tint="#FFFFFF" android:contentDescription="@string/search_run"/>
+        <TextView
+            android:id="@+id/btn_search_regex"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="2dp"
+            android:minWidth="36dp"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:contentDescription="@string/search_regex"
+            android:fontFamily="monospace"
+            android:text=".*"
+            android:textColor="#888888"
+            android:textSize="16sp"
+            android:textStyle="bold"/>
+        <ImageButton android:id="@+id/btn_search_help"
+            android:layout_width="38dp" android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_info"
+            android:tint="#FFFFFF" android:contentDescription="@string/search_help_title"/>
         <ProgressBar
             android:id="@+id/search_progress"
             style="?android:attr/progressBarStyleSmall"
@@ -82,6 +109,15 @@
             android:textStyle="bold"
             android:visibility="gone"/>
     </LinearLayout>
+
+    <!-- Earlier searches, offered while the search field is empty -->
+    <ScrollView android:id="@+id/search_history_scroll"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:scrollbars="none" android:visibility="gone">
+        <LinearLayout android:id="@+id/search_history"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingBottom="4dp"/>
+    </ScrollView>
 
     <!-- Main content: FrameLayout so Storage/Recent can swap -->
     <FrameLayout
@@ -190,6 +226,11 @@
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
                     android:tint="#666666" android:contentDescription="@string/cancel"/>
             </LinearLayout>
+
+            <!-- Connected USB drives and SD cards, shown at the top of the internal storage -->
+            <LinearLayout android:id="@+id/volume_rows"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:visibility="gone"/>
 
             <!-- FrameLayout: RecyclerView + empty state overlap correctly -->
             <FrameLayout

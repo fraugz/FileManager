@@ -33,11 +33,21 @@ public class RecentManager {
         }
     }
 
+    /** A file can be reached through several paths (/sdcard/…, /storage/emulated/0/…); Recents keeps one. */
+    static String canonical(String path) {
+        String clean = path.trim();
+        try {
+            return new File(clean).getCanonicalPath();
+        } catch (java.io.IOException e) {
+            return clean;
+        }
+    }
+
     public static void add(Context ctx, String path) {
         if (path == null || path.trim().isEmpty()) return;
 
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String cleanPath = path.trim();
+        String cleanPath = canonical(path);
 
         List<RecentEntry> entries = parseOrderedEntries(prefs.getString(KEY, ""), prefs);
 
@@ -70,7 +80,7 @@ public class RecentManager {
         if (path == null || path.trim().isEmpty()) return;
 
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String cleanPath = path.trim();
+        String cleanPath = canonical(path);
         List<RecentEntry> entries = parseOrderedEntries(prefs.getString(KEY, ""), prefs);
 
         for (int i = 0; i < entries.size(); i++) {

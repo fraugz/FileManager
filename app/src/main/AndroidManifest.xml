@@ -59,12 +59,35 @@
                 <category android:name="android.intent.category.OPENABLE"/>
                 <data android:mimeType="*/*"/>
             </intent-filter>
+            <!-- "Open with" for ZIP files. Some apps hand them over as generic files, so those are
+                 accepted too: a generic file that is not a ZIP is offered to be saved. Other types
+                 are left out on purpose: the app has nothing to open them with. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="application/zip"/>
+                <data android:mimeType="application/x-zip-compressed"/>
+                <data android:mimeType="application/octet-stream"/>
+            </intent-filter>
+            <!-- "Explore" in the notification of a USB drive or SD card: the system asks for an app
+                 to show that storage, and offers the ones that accept this type. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:mimeType="vnd.android.document/root"/>
+            </intent-filter>
         </activity>
 
         <activity android:name=".SettingsActivity" android:exported="false"
             android:screenOrientation="portrait"/>
 
         <activity android:name=".TrashActivity" android:exported="false"
+            android:screenOrientation="portrait"/>
+
+        <activity android:name=".ZipActivity" android:exported="false"
             android:screenOrientation="portrait"/>
 
         <!-- Crash reporter — no launcher intent -->

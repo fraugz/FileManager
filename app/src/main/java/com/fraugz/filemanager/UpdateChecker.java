@@ -1,6 +1,7 @@
 package com.fraugz.filemanager;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
@@ -8,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.os.Handler;
@@ -32,6 +34,13 @@ public class UpdateChecker {
     private static final String PREFS_NAME           = "update_checker";
     private static final String KEY_LAST_CHECK       = "last_check_ms";
     private static final String KEY_DISMISSED_VERSION = "dismissed_version";
+    private static final String KEY_PENDING_DOWNLOAD_ID = "pending_download_id";
+    private static final String KEY_PENDING_VERSION  = "pending_download_version";
+    static final int PENDING_WAIT = 0;
+    static final int PENDING_INSTALL = 1;
+    static final int PENDING_FORGET = 2;
+    /** The download this run of the app is already waiting for, or -1. */
+    private static long watchedDownloadId = -1;
     private static final long   CHECK_INTERVAL       = 24L * 60L * 60L * 1000L; // 24 h
     private static final String RELEASES_API_URL =
             "https://api.github.com/repos/fraugz/FileManager/releases/latest";
@@ -186,31 +195,118 @@ public class UpdateChecker {
                                     Environment.DIRECTORY_DOWNLOADS,
                                     "filemanager-" + latestVersion + ".apk");
                     long downloadId = dm.enqueue(request);
-                    BroadcastReceiver receiver = new BroadcastReceiver() {
-                        @Override
-                        public void onReceive(Context context, Intent intent) {
-                            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-                            if (id == downloadId) {
-                                app.unregisterReceiver(this);
-                                Uri apkUri = dm.getUriForDownloadedFile(downloadId);
-                                if (apkUri != null) {
-                                    Intent install = new Intent(Intent.ACTION_VIEW);
-                                    install.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                                    install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                    app.startActivity(install);
-                                }
-                            }
-                        }
-                    };
-                    // The completion broadcast comes from the system download service, a different
-                    // app, so it only reaches an exported receiver.
-                    ContextCompat.registerReceiver(app, receiver,
-                            new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-                            ContextCompat.RECEIVER_EXPORTED);
+                    // Remembered so that the job can be finished later (see resumePendingDownload).
+                    prefs.edit().putLong(KEY_PENDING_DOWNLOAD_ID, downloadId)
+                            .putString(KEY_PENDING_VERSION, latestVersion).apply();
+                    watchDownload(app, dm, downloadId, prefs);
                 })
                 .setNeutralButton(R.string.update_later, null)
                 .setNegativeButton(R.string.update_dismiss, (d, w) ->
                         prefs.edit().putString(KEY_DISMISSED_VERSION, latestVersion).apply())
                 .show();
+    }
+
+    /** Opens the installer when the download ends, if the app is on screen to do so. */
+    private static void watchDownload(Context app, DownloadManager dm, long downloadId, SharedPreferences prefs) {
+        if (watchedDownloadId == downloadId) return;
+        watchedDownloadId = downloadId;
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id != downloadId) return;
+                app.unregisterReceiver(this);
+                watchedDownloadId = -1;
+                // Android does not let an app in the background open a screen. The download stays
+                // pending and the installer opens when the app is next brought to the screen.
+                ActivityManager.RunningAppProcessInfo state = new ActivityManager.RunningAppProcessInfo();
+                ActivityManager.getMyMemoryState(state);
+                if (state.importance != ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) return;
+                forgetPendingDownload(prefs);
+                openInstaller(app, dm, downloadId);
+            }
+        };
+        // The completion broadcast comes from the system download service, a different
+        // app, so it only reaches an exported receiver.
+        ContextCompat.registerReceiver(app, receiver,
+                new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+                ContextCompat.RECEIVER_EXPORTED);
+    }
+
+    /**
+     * Call from Activity.onResume. Finishes an update download whose installer could not be opened
+     * when it ended: the app was in the background, or Android had closed it and the receiver
+     * that opens the installer went with it.
+     */
+    public static void resumePendingDownload(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        long downloadId = prefs.getLong(KEY_PENDING_DOWNLOAD_ID, -1);
+        if (downloadId == -1 || downloadId == watchedDownloadId) return;
+        Context app = ctx.getApplicationContext();
+        ExecutorService exec = Executors.newSingleThreadExecutor();
+        Handler main = new Handler(Looper.getMainLooper());
+        exec.execute(() -> {
+            try {
+                DownloadManager dm = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
+                String current = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
+                int action = pendingAction(downloadStatus(dm, downloadId),
+                        prefs.getString(KEY_PENDING_VERSION, ""), current);
+                main.post(() -> {
+                    // Another resume may have dealt with it while this one was asking.
+                    if (prefs.getLong(KEY_PENDING_DOWNLOAD_ID, -1) != downloadId) return;
+                    if (action == PENDING_WAIT) {
+                        watchDownload(app, dm, downloadId, prefs);
+                        return;
+                    }
+                    boolean gone = ctx instanceof Activity
+                            && (((Activity) ctx).isFinishing() || ((Activity) ctx).isDestroyed());
+                    if (action == PENDING_INSTALL && gone) return;
+                    forgetPendingDownload(prefs);
+                    if (action == PENDING_INSTALL) openInstaller(ctx, dm, downloadId);
+                });
+            } catch (Exception e) {
+                // Left pending: the next time the app is brought to the screen tries again.
+                android.util.Log.w("UpdateChecker", "resumePendingDownload", e);
+            } finally {
+                exec.shutdown();
+            }
+        });
+    }
+
+    /** What to do with an update download left over from an earlier run of the app. */
+    static int pendingAction(int downloadStatus, String pendingVersion, String currentVersion) {
+        if (!isNewer(pendingVersion, currentVersion)) return PENDING_FORGET; // already installed
+        switch (downloadStatus) {
+            case DownloadManager.STATUS_SUCCESSFUL:
+                return PENDING_INSTALL;
+            case DownloadManager.STATUS_PENDING:
+            case DownloadManager.STATUS_RUNNING:
+            case DownloadManager.STATUS_PAUSED:
+                return PENDING_WAIT;
+            default:
+                return PENDING_FORGET; // failed, or removed from the download list
+        }
+    }
+
+    private static int downloadStatus(DownloadManager dm, long downloadId) {
+        try (Cursor cursor = dm.query(new DownloadManager.Query().setFilterById(downloadId))) {
+            if (cursor != null && cursor.moveToFirst()) {
+                return cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            }
+        }
+        return -1;
+    }
+
+    private static void forgetPendingDownload(SharedPreferences prefs) {
+        prefs.edit().remove(KEY_PENDING_DOWNLOAD_ID).remove(KEY_PENDING_VERSION).apply();
+    }
+
+    private static void openInstaller(Context ctx, DownloadManager dm, long downloadId) {
+        Uri apkUri = dm.getUriForDownloadedFile(downloadId);
+        if (apkUri == null) return;
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(apkUri, "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ctx.startActivity(install);
     }
 }

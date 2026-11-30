@@ -9,11 +9,6 @@ import java.nio.file.Files;
 
 public class FileOperations {
 
-    public interface Callback {
-        void onSuccess(String message);
-        void onError(String error);
-    }
-
     /** Delete a file or directory recursively */
     public static boolean delete(File file) {
         if (file.isDirectory()) {
@@ -44,30 +39,6 @@ public class FileOperations {
         }
     }
 
-    /** Copy file to destination directory */
-    public static void copy(File source, File destDir, Callback callback) {
-        new Thread(() -> {
-            try {
-                copySync(source, destDir);
-                callback.onSuccess("Copiado correctamente");
-            } catch (IOException e) {
-                callback.onError("Error al copiar: " + e.getMessage());
-            }
-        }).start();
-    }
-
-    /** Move file to destination directory */
-    public static void move(File source, File destDir, Callback callback) {
-        new Thread(() -> {
-            try {
-                moveSync(source, destDir);
-                callback.onSuccess("Movido correctamente");
-            } catch (IOException e) {
-                callback.onError("Error al mover: " + e.getMessage());
-            }
-        }).start();
-    }
-
     /** Synchronous copy, useful for batch operations. */
     public static void copySync(File source, File destDir) throws IOException {
         File dest = buildUniqueDestination(destDir, source.getName());
@@ -86,7 +57,7 @@ public class FileOperations {
         if (source.isDirectory()) copyDir(source, dest);
         else copyFile(source, dest);
         if (!delete(source)) {
-            throw new IOException("No se pudo eliminar el origen tras mover: " + source.getName());
+            throw new IOException("Unable to delete source after move: " + source.getName());
         }
     }
 

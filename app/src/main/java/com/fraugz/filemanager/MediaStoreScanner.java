@@ -57,7 +57,7 @@ public class MediaStoreScanner {
             // Sort by dateAdded descending (newest first)
             Collections.sort(raw, (a, b) -> Long.compare(b.dateAddedSec, a.dateAddedSec));
 
-            return buildRecentItems(raw);
+            return buildRecentItems(ctx, raw);
         } catch (Exception e) {
             Log.e(TAG, "scan failed", e);
             return new ArrayList<>();
@@ -113,7 +113,7 @@ public class MediaStoreScanner {
      * Group entries by parent directory, then apply sliding-window burst detection
      * within each directory. Returns a flat list of {@link RecentItem}.
      */
-    private static List<RecentItem> buildRecentItems(List<MediaEntry> entries) {
+    private static List<RecentItem> buildRecentItems(Context ctx, List<MediaEntry> entries) {
         // Group by parent directory path
         Map<String, List<MediaEntry>> byDir = new LinkedHashMap<>();
         for (MediaEntry e : entries) {
@@ -161,7 +161,7 @@ public class MediaStoreScanner {
                     List<File> files = new ArrayList<>();
                     for (MediaEntry me : burst) files.add(me.file);
                     long ts = burst.get(0).dateAddedSec * 1000L; // newest first
-                    String label = dirName + " · " + files.size() + " archivos";
+                    String label = ctx.getString(R.string.recent_group_label, dirName, files.size());
                     result.add(RecentItem.group(files, label, ts));
                 } else {
                     // Single file — individual item

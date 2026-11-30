@@ -1,6 +1,10 @@
 package com.fraugz.filemanager;
 
+import android.content.Context;
+import android.os.Environment;
+
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -29,5 +33,25 @@ public class RecentManagerTest {
         assertEquals("/pinned/59", kept.get(59).path);
         assertEquals("/recent/0", kept.get(60).path);
         assertEquals("/recent/49", kept.get(109).path);
+    }
+
+    @Test
+    public void sameFileReachedThroughTwoPathsIsListedOnce() {
+        Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String name = "fm-recent-test-" + System.nanoTime() + ".txt";
+        String real = Environment.getExternalStorageDirectory().getAbsolutePath() + "/" + name;
+        try {
+            RecentManager.add(ctx, "/sdcard/" + name);
+            RecentManager.add(ctx, real);
+
+            int listed = 0;
+            for (String path : RecentManager.get(ctx)) {
+                if (path.endsWith(name)) listed++;
+            }
+            assertEquals(1, listed);
+            assertEquals(real, RecentManager.canonical(real));
+        } finally {
+            RecentManager.remove(ctx, RecentManager.canonical(real));
+        }
     }
 }

@@ -36,10 +36,12 @@
 
 - 📁 Folder navigation with breadcrumb and home shortcut
 - 🕐 Recent files sorted by access date, with day separators and pin support
-- ☑️ Multi-selection with copy, move, share, delete, and info actions
+- ☑️ Multi-selection with copy, move, share (folders are sent as ZIP), delete, and info actions
+- 🗜️ ZIP files: see what they hold, open the files inside and extract them, also when opened from another app
 - 🗑️ Trash with restore and permanent delete
 - 🖼️ Rich previews: image thumbnails, video frames, audio covers, APK icons
-- 🔍 Incremental search with cancellation
+- 🔍 Search with cancellation, by plain text or regular expression, with the last searches at hand
+- 🔌 USB drives and SD cards: browse them from Storage or from the system's "Explore" notification
 - 📤 Share target: receive files from other apps and save to any folder
 - 🎨 Appearance settings: dark/light theme, UI scale (4 sizes), language
 - 🌐 Full bilingual support: English and Spanish
@@ -113,6 +115,7 @@ All feedback is welcome — the project is actively maintained.
 ---
 
 ## Versions & changelog
+- **v1.4.0** — Search: regular expressions with the `.*` button and a short guide; the search runs on the magnifier or the keyboard's search key instead of while typing, and the last 10 searches are offered under the empty search field. Results keep the title "Results", and going back from a folder opened from them returns to them; going back to any folder restores its scroll position. Send works with folders: the selection is packed into one named ZIP, kept or deleted on return. ZIP files can be previewed, their files opened without extracting, and extracted into a new folder (the whole ZIP or only the folder in view), also when a ZIP arrives through "Open with…" from another app. USB drives and SD cards appear at the top of Storage and through the system's "Explore" notification; their files can be opened and shared, and deleting there is permanent. Updater: the installer opens when you return to the app if the download ended with the app closed or in the background. Recents no longer lists twice a file reached through two paths.
 - **v1.3.10** — Pinned items in Recents always stay at the top, in their own "Pinned" section, and no longer count towards the limit of 50 recent items, so recent files keep appearing below however many items are pinned. Fast-scroll bubble: when many names share their first word (`La…`, `El…`) it no longer shows the letter of the second word; the label always starts with the beginning of the name (`LA C`, or `F…E` in long series).
 - **v1.3.9** — New fast-scroll thumb on the right edge of Storage, Recents and Trash: a slim bar you can drag through long lists, with a bubble that shows the initial, date or size depending on the sort order; when many files start the same way (`IMG_`, `PXL_`, `Screenshot_`, `20261114-`) it shows the date written in the name or the first part that changes. Renaming no longer replaces another file with the same name. "Save as" keeps long names complete and cancelling it no longer discards the pending paste. Folder shortcuts work with the app already open. Updater: the installer opens again after the download, a failed check is reported instead of "up to date", and a dismissed version is offered again on a manual check. Cancelled copies leave no partial files; deleting a single item runs in the background.
 - **v1.3.8** — Fix: in-app update auto-install now works correctly on Android 13+ devices (added `RECEIVER_EXPORTED` flag to the DownloadManager broadcast receiver).
