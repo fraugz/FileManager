@@ -321,6 +321,8 @@ public class TrashActivity extends AppCompatActivity {
         if (back instanceof android.widget.ImageButton) {
             ((android.widget.ImageButton) back).setColorFilter(textPrimary);
         }
+        TextView emptyTrash = findViewById(R.id.btn_empty_trash);
+        if (emptyTrash != null) ButtonStyles.outlinedDanger(emptyTrash, isDark, ThemeManager.getUiScale(this));
         // Bottom bar keeps its own dark fixed theme (#111111 set in buildBottomBar)
     }
 

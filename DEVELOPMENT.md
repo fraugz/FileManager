@@ -153,24 +153,24 @@ Visible actions in the bottom bar depend on the active tab and what is selected.
 
 **Storage**
 
-| Selection | Send | Open | Play | Pin/Unpin | Move | Copy | Delete | Rename | Info |
+| Selection | Send | Open | Play | Pin/Unpin | Move | Copy | Rename | Delete | Info |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 file | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ |
 | 1 folder | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| N files (all media) | ✓ | — | ✓ | — | ✓ | ✓ | ✓ | — | — |
-| N files | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
-| N folders | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | — | — |
-| Mixed files and folders | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
+| N files (all media) | ✓ | — | ✓ | — | ✓ | ✓ | — | ✓ | — |
+| N files | ✓ | — | — | — | ✓ | ✓ | — | ✓ | — |
+| N folders | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ | — |
+| Mixed files and folders | ✓ | — | — | — | ✓ | ✓ | — | ✓ | — |
 
 **Recents**
 
-| Selection | Send | Play | Locate | Move | Copy | Delete | Rename | Pin/Unpin |
+| Selection | Send | Play | Locate | Move | Copy | Rename | Delete | Pin/Unpin |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 file | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | 1 folder | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| N files (all media) | ✓ | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| N files | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
-| N folders | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
+| N files (all media) | ✓ | ✓ | — | ✓ | ✓ | — | ✓ | ✓ |
+| N files | ✓ | — | — | ✓ | ✓ | — | ✓ | ✓ |
+| N folders | ✓ | — | — | ✓ | ✓ | — | ✓ | ✓ |
 
 **Trash**
 
@@ -178,6 +178,17 @@ Visible actions in the bottom bar depend on the active tab and what is selected.
 |---|:---:|:---:|:---:|
 | 1 item | ✓ | ✓ | ✓ |
 | N items | ✓ | — | ✓ |
+
+### Buttons
+
+Every button with text is styled in one place, `ButtonStyles`, by how much its action matters (Material's levels of emphasis):
+
+- **Filled** (white on the dark theme, near-black on the light one): the main action of a screen, at most one in view. Paste / Move / Save here / Extract in the paste bar, "Extract to…" in the ZIP preview, Restart on the crash screen.
+- **Outlined**: an action that matters but is not the main one (Copy error on the crash screen). In red when it destroys something (Empty trash); a destructive action is never filled.
+- **Text only**, in the accent colour: minor actions (Cancel while a search runs) and every dialog button. Dialog buttons take it from `textAppearanceButton` in the theme.
+- Labels are written as a sentence, never in capitals. Buttons are drawn 40 dp tall with 12 dp corners inside a 48 dp touch target.
+- Icon-only buttons are 48 dp squares (`ButtonStyles.iconButtonSize`) and use the app's own icons.
+- In the layouts these buttons are plain `TextView`s: the Material theme turns a `<Button>` into a `MaterialButton` and tints it with the accent colour. `ButtonStyles` makes them announce themselves as buttons to accessibility services.
 
 ---
 
@@ -207,6 +218,8 @@ Visible actions in the bottom bar depend on the active tab and what is selected.
 
 ## Versions and Changelog
 
+**v1.4.1 installation note:** signed with a new key. Existing installations must be uninstalled before installing it; this erases app-local settings and history.
+
 **Published tags:**
 
 - **v1.0.0:** Initial baseline.
@@ -225,6 +238,7 @@ Visible actions in the bottom bar depend on the active tab and what is selected.
 - **v1.3.2:** Critical fix: files now move to app trash instead of being deleted directly. Fixed multi-selection also deleting permanently. Multi-selection in Trash screen (long-press to select, tap to toggle, batch Restore/Delete actions). Trash thumbnails now use original filename for media type detection. Visited folders now appear in Recents sorted by last access.
 - **v1.3.3:** System trash now detected via MediaStore query (same approach as Google Photos), fixing items missing from the Trash screen. Folder item counts now include both system and app trash. Only pinned folders appear in Recents automatically; non-pinned folders are no longer added on scan. Trash icon visible in both Storage and Recents tabs. New once-a-day update checker dialog.
 - **v1.3.4:** App registered as ACTION_VIEW handler — appears in "Open with…" from any app; the opened file is added to Recents and the browser navigates to its parent folder. App registered as ACTION_GET_CONTENT handler — appears as a file picker when other apps request an attachment or upload (messaging, email, cloud storage, etc.); selecting a file returns its URI to the caller via setResult and closes the app. Recents auto-discovery and MediaStore background scan removed (deprecated); only manually opened or pinned items appear. Re-opening a file already in Recents updates its access timestamp without changing its position (new RecentManager.touch()).- **v1.3.5:** Recents auto-discovery restored via a single `MediaStore.Files` query — no hardcoded paths; covers images, video, audio, documents (MEDIA_TYPE_DOCUMENT), and MEDIA_TYPE_NONE files with a known-extension whitelist (zip, apk, pdf, docx, epub, etc.). `DATE_ADDED` from MediaStore used as the arrival timestamp instead of `File.lastModified()`, fixing WhatsApp/Telegram photos with historic mtimes. Pull-to-refresh gesture in Recents forces an immediate scan (bypasses 5-minute throttle). Returning to Recents after ≥30 seconds also triggers a forced scan. Fixed `LruCache` size (was 20 KB hard cap — smaller than one thumbnail; now 1/8 of heap). Fixed discovery-loop bug (scan re-triggered on every `loadRecentFiles`, causing `notifyDataSetChanged` cycles and multi-tap to open). Fixed pull-to-refresh on empty folders and empty search results (`SwipeRefreshLayout` was set to `GONE`).- **v1.3.1:** Trash screen UX overhaul: thumbnail previews for image/video/audio/APK items; click opens file with the preferred app (honouring DefaultAppsManager, same as main browser); long-press shows a bottom action bar (Restore / Info / Delete) with icons matching the main selection bar; both app-trash and system-trash sections are always visible with an empty-state placeholder when each is empty; section headers carry a ? info badge (theme-aware); Empty trash covers both sections with a combined count confirmation dialog; folder item counts now exclude hidden files and flag trashed items separately; fixed image opening via MediaStore URI so gallery apps can swipe between siblings; auto-delete countdown shown in item rows and Info dialog; Info dialog also shows the original file path; typo fix in Spanish "Tamaño total en papelera".
+- **v1.4.1:** Buttons: new `ButtonStyles` class is the single source of the look of text buttons (filled, outlined, outlined red for destructive, plain accent text), applied by `MainActivity`, `TrashActivity`, `ZipActivity` and `CrashActivity`; dialog buttons lose their capitals through `textAppearanceButton` in the theme; icon buttons are 48 dp and use own icons (`ic_close`); `bg_paste_btn.xml` removed. The selection bar order is now Move, Copy, Rename, Delete, Info (or Pin in Recents). Updater: `UpdateChecker` still downloads the APK with `DownloadManager` but no longer stores the pending download, registers a receiver or opens the installer (`resumePendingDownload()` and its helpers removed); it only shows a toast explaining how to install it. Gradle wrapper updated to 8.7 (compatible with AGP 8.2.2). `versionCode` 10401.
 - **v1.4.0:** Search: regular expressions on RE2/J (`SearchMatcher`) with a `.*` toggle and a help dialog; the search runs on the magnifier button or the keyboard's search key, not on every keystroke; `SearchHistory` keeps the last 10 searched texts and offers them under the empty search field. Navigation: the back stack holds `BackEntry` items (folder, scroll position and, for searches, query, mode and results), so going back restores the list position and returns to search results without searching again; the title reads "Results" while they are shown. Sharing folders: `FolderZipper` packs the selection into one named ZIP in the cache (`shared_zips`), and on return the app asks whether to keep or delete it. ZIP files: `ZipActivity` previews a ZIP by folders, opens single files from it (`ZipExtractor.extractEntry` into `zip_opened`) and extracts the whole ZIP or the folder on screen into a new folder (`ZipExtractor.extract`: never overwrites, entries pointing outside the destination rejected, CRC checked, encrypted ZIPs reported, DOS code page names read); `ACTION_VIEW` is registered again, only for ZIP types and `application/octet-stream`. Removable storage: `StorageVolumes` lists USB drives and SD cards from `StorageManager`; row at the top of the internal storage, breadcrumb by volume, `ACTION_VIEW` for `vnd.android.document/root` ("Explore" in the system notification), `root-path` entries in `file_paths.xml`, permanent delete only, and return to the internal storage when the volume goes away. Updater: the pending download is stored and `resumePendingDownload()` opens the installer on the next `onResume` when the download ended with the app closed or in the background. `RecentManager` stores canonical paths. Removed the unused `FileOperations.copy`/`move` with their hardcoded Spanish messages; the Recents group label is now a string resource. `versionCode` now follows major×10000 + minor×100 + patch (10400).
 - **v1.3.10:** Recents: the list order comes only from `RecentManager` (pinned first, then most recent first; `MainActivity` no longer re-sorts by access time), pinned rows share a single "Pinned" header, and `RecentManager.trim()` keeps every pinned entry plus the 50 newest unpinned ones instead of 50 entries in total. `NameLabels`: a text label always starts with the name's own beginning (`LA C` for a short shared start, `F…E` for a long one) instead of a bare character from the middle of the name. `versionCode` is now 1310; later versions must use a higher number, computed as major × 10000 + minor × 100 + patch (10311 for 1.3.11, 10400 for 1.4.0).
 - **v1.3.9:** Fast scrolling: `FastScrollRecyclerView` (Storage, Recents, Trash) draws a slim draggable thumb and, while dragged, a bubble supplied by the adapter through `LabelProvider`; `NameLabels` skips the shared start of long runs of similar names and labels them by the date in the name or the first differing characters. `FileOperations.rename()` refuses to replace a different existing item. "Save as" no longer truncates confirmed names to 80 characters, and the clipboard is consumed only when the paste is confirmed. `onNewIntent()` handles folder shortcuts. `UpdateChecker`: download receiver registered as `RECEIVER_EXPORTED` on the application context (the completion broadcast comes from the system download provider, so a non-exported receiver never gets it), failed checks reported on manual checks, dismissed versions offered again on manual checks, no dialog on a finished activity. Cancelled or failed copies remove their partial destination. Single-item delete and trash run on the background path. Thumbnail caches in `TrashActivity` and `RecentAdapter` sized to 1/8 of the heap. Instrumented tests added under `app/src/androidTest`.

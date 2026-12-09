@@ -92,7 +92,6 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.attribute.BasicFileAttributes;
 
-import android.content.res.ColorStateList;
 
 public class MainActivity extends AppCompatActivity implements FileAdapter.Listener {
 
@@ -285,7 +284,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         super.onResume();
         refreshVolumes();
         handleIncomingViewIntent();
-        UpdateChecker.resumePendingDownload(this);
         if (sharedZipToReview != null) askWhatToDoWithSharedZip();
         if (currentTab == TAB_RECENT) {
             // Skip reload if we're in selection mode (e.g. returning from share chooser)
@@ -376,7 +374,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         int searchBg    = isDark ? 0xFF2C2C2E : 0xFFE5E5EA;
         int pasteBg     = isDark ? 0xFF1A2744 : 0xFFDCEBFF;
         int pasteText   = isDark ? 0xFFD6E0FF : 0xFF1F3A5B;
-        int pasteBtn    = isDark ? 0xFF1E88E5 : 0xFF1976D2;
 
         safeSetBg(mainRoot, bgMain);
         safeSetBg(viewStorage, bgMain);
@@ -402,13 +399,13 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         if (searchStatus != null) searchStatus.setTextColor(textSec);
         if (loadingStatusLabel != null) loadingStatusLabel.setTextColor(textSec);
-        if (cancelSearchBtn != null) cancelSearchBtn.setTextColor(accent);
+        if (cancelSearchBtn != null) ButtonStyles.text(cancelSearchBtn, isDark, uiScale);
         updateRegexToggle();
         if (pasteLabel != null) pasteLabel.setTextColor(pasteText);
-        View pasteBtnView = findViewById(R.id.btn_paste);
-        if (pasteBtnView instanceof android.widget.Button) {
-            ((android.widget.Button) pasteBtnView).setBackgroundTintList(ColorStateList.valueOf(pasteBtn));
-        }
+        TextView pasteButton = findViewById(R.id.btn_paste);
+        if (pasteButton != null) ButtonStyles.filled(pasteButton, isDark, uiScale);
+        ImageButton pasteDismiss = findViewById(R.id.btn_paste_dismiss);
+        if (pasteDismiss != null) pasteDismiss.setColorFilter(pasteText);
         if (actionSendLabel != null) actionSendLabel.setTextColor(iconTint);
         if (actionOpenWithLabel != null) actionOpenWithLabel.setTextColor(iconTint);
         if (actionPlayLabel != null) actionPlayLabel.setTextColor(iconTint);
@@ -471,7 +468,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (tabStorageLabel != null) tabStorageLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f * uiScale);
         if (searchStatus != null) searchStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * uiScale);
         if (loadingStatusLabel != null) loadingStatusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * uiScale);
-        if (cancelSearchBtn != null) cancelSearchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * uiScale);
         if (searchRegexToggle != null) searchRegexToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f * uiScale);
         if (actionSendLabel != null) actionSendLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * uiScale);
         if (actionOpenWithLabel != null) actionOpenWithLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * uiScale);
@@ -483,17 +479,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (actionRenameLabel != null) actionRenameLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * uiScale);
         if (actionInfoLabel != null) actionInfoLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * uiScale);
 
-        int iconSize = dp(44f * uiScale);
-        int[] topIconButtons = {R.id.btn_search, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow, R.id.btn_clear_recent};
-        for (int id : topIconButtons) {
-            View v = findViewById(id);
-            setSquareSize(v, iconSize);
+        // The buttons inside the search and paste bars stay at 48 dp: those bars do not grow.
+        int iconButton = ButtonStyles.iconButtonSize(this, uiScale);
+        int[] scaledIconButtons = {R.id.btn_search, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow,
+                R.id.btn_new_folder_inline, R.id.btn_select_all_inline, R.id.btn_home_inline,
+                R.id.btn_select_day_recent, R.id.btn_select_all_recent, R.id.btn_clear_recent};
+        for (int id : scaledIconButtons) {
+            setSquareSize(findViewById(id), iconButton);
         }
-
-        setSquareSize(findViewById(R.id.btn_new_folder_inline), dp(38f * uiScale));
-        setSquareSize(findViewById(R.id.btn_select_all_inline), dp(38f * uiScale));
-        setSquareSize(findViewById(R.id.btn_home_inline), dp(38f * uiScale));
-        setSquareSize(findViewById(R.id.btn_paste_dismiss), dp(36f * uiScale));
         setSquareSize(actionSendIcon, dp(24f * uiScale));
         setSquareSize(actionOpenWithIcon, dp(24f * uiScale));
         setSquareSize(actionPlayIcon, dp(24f * uiScale));
@@ -1583,7 +1576,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         int textPrimary = isDark ? 0xFFFFFFFF : 0xFF1C1C1E;
         int textSec = isDark ? 0xFF888888 : 0xFF6B6B6B;
-        int rowHeight = dp(40f * uiScale);
+        int rowHeight = ButtonStyles.iconButtonSize(this, uiScale);
         for (final String query : history) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1614,7 +1607,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             row.addView(text, textParams);
 
             ImageButton remove = new ImageButton(this);
-            remove.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+            remove.setImageResource(R.drawable.ic_close);
             remove.setColorFilter(textSec);
             remove.setBackgroundResource(resolveSelectableBackground());
             remove.setContentDescription(getString(R.string.search_history_remove));
@@ -1622,7 +1615,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 SearchHistory.remove(this, query);
                 updateSearchHistory();
             });
-            row.addView(remove, new LinearLayout.LayoutParams(dp(40), rowHeight));
+            row.addView(remove, new LinearLayout.LayoutParams(rowHeight, rowHeight));
 
             searchHistoryRows.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, rowHeight));
@@ -1861,7 +1854,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             chip.setCornerRadius(dp(8));
             if (regexSearch) chip.setColor(accent);
             else chip.setStroke(dp(1), inactive);
-            searchRegexToggle.setBackground(chip);
+            // The drawn chip stays small inside a 48 dp touch target.
+            searchRegexToggle.setBackground(
+                    new android.graphics.drawable.InsetDrawable(chip, dp(6), dp(9), dp(6), dp(9)));
             searchRegexToggle.setTextColor(regexSearch ? 0xFFFFFFFF : inactive);
             searchRegexToggle.setSelected(regexSearch);
         }
@@ -2416,7 +2411,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
 
         if (isRecentTab) {
-            // RECENTES: Enviar | Abrir/Reproducir | Localizar | Mover | Copiar | Eliminar/Quitar | Renombrar | Fijar/Desfijar
+            // RECENTES: Enviar | Abrir/Reproducir | Localizar | Mover | Copiar | Renombrar | Eliminar/Quitar | Fijar/Desfijar
             setVis(R.id.action_send,       selectionMode);
             setVis(R.id.action_open_with,  selectionMode && showPlay); // Reproducir: multi-playable only
             setVis(R.id.action_play,       selectionMode && hasSingleItem); // Localizar: single item only
@@ -3881,7 +3876,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void updatePasteBar() {
         if (pasteBar == null) return;
-        Button pasteBtn = findViewById(R.id.btn_paste);
+        TextView pasteBtn = findViewById(R.id.btn_paste);
         if (!clipboardFiles.isEmpty()) {
             pasteBar.setVisibility(View.VISIBLE);
             if (pasteBtn != null) {
@@ -5366,7 +5361,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (dialog == null) return;
         Button button = dialog.getButton(whichButton);
         if (button == null) return;
-        button.setAllCaps(false);
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         button.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
     }

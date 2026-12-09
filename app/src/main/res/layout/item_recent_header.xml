@@ -4,9 +4,8 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:paddingStart="16dp"
-    android:paddingEnd="16dp"
-    android:paddingTop="16dp"
-    android:paddingBottom="8dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="8dp"
     android:gravity="center_vertical">
 
     <TextView
@@ -19,8 +18,8 @@
 
     <ImageButton
         android:id="@+id/btn_collapse"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:src="@drawable/ic_chevron_up"
         android:tint="#5E6C7A"

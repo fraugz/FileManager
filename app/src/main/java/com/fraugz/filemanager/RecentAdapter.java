@@ -224,7 +224,7 @@ public class RecentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
             h.text.setTextColor(darkTheme ? 0xFF888888 : 0xFF4E5A68);
             h.text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * uiScale);
             h.collapse.setColorFilter(darkTheme ? 0xFF666666 : 0xFF5E6C7A);
-            setSquareSize(h.collapse, dp(32f * uiScale));
+            setSquareSize(h.collapse, ButtonStyles.iconButtonSize(ctx, uiScale));
         } else if (holder instanceof GroupVH) {
             bindGroupVH((GroupVH) holder, (RecentItem) items.get(pos));
         } else {

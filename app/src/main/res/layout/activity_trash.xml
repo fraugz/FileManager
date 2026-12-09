@@ -13,7 +13,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
-        android:paddingEnd="8dp">
+        android:paddingEnd="16dp">
         <ImageButton
             android:id="@+id/btn_back"
             android:layout_width="48dp"
@@ -32,16 +32,13 @@
             android:textColor="?android:attr/textColorPrimary"
             android:textSize="20sp"
             android:textStyle="bold"/>
-        <Button
+        <!-- A plain text view, styled by ButtonStyles: the theme would tint a Button. -->
+        <TextView
             android:id="@+id/btn_empty_trash"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:text="@string/empty_trash"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:background="@drawable/bg_paste_btn"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"/>
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/empty_trash"/>
     </LinearLayout>
 
     <TextView

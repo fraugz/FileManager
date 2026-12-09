@@ -154,24 +154,24 @@ Las acciones visibles en la barra inferior varían según la pestaña activa y l
 
 **Almacenamiento**
 
-| Selección | Enviar | Abrir | Reproducir | Fijar/Desfijar | Mover | Copiar | Eliminar | Renombrar | Info |
+| Selección | Enviar | Abrir | Reproducir | Fijar/Desfijar | Mover | Copiar | Renombrar | Eliminar | Info |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 fichero | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ |
 | 1 carpeta | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| N ficheros (todos media) | ✓ | — | ✓ | — | ✓ | ✓ | ✓ | — | — |
-| N ficheros | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
-| N carpetas | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | — | — |
-| Mix ficheros y carpetas | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — |
+| N ficheros (todos media) | ✓ | — | ✓ | — | ✓ | ✓ | — | ✓ | — |
+| N ficheros | ✓ | — | — | — | ✓ | ✓ | — | ✓ | — |
+| N carpetas | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ | — |
+| Mix ficheros y carpetas | ✓ | — | — | — | ✓ | ✓ | — | ✓ | — |
 
 **Recientes**
 
-| Selección | Enviar | Reproducir | Localizar | Mover | Copiar | Eliminar | Renombrar | Fijar/Desfijar |
+| Selección | Enviar | Reproducir | Localizar | Mover | Copiar | Renombrar | Eliminar | Fijar/Desfijar |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | 1 fichero | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | 1 carpeta | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| N ficheros (todos media) | ✓ | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| N ficheros | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
-| N carpetas | ✓ | — | — | ✓ | ✓ | ✓ | — | ✓ |
+| N ficheros (todos media) | ✓ | ✓ | — | ✓ | ✓ | — | ✓ | ✓ |
+| N ficheros | ✓ | — | — | ✓ | ✓ | — | ✓ | ✓ |
+| N carpetas | ✓ | — | — | ✓ | ✓ | — | ✓ | ✓ |
 
 **Papelera**
 
@@ -179,6 +179,17 @@ Las acciones visibles en la barra inferior varían según la pestaña activa y l
 |---|:---:|:---:|:---:|
 | 1 elemento | ✓ | ✓ | ✓ |
 | N elementos | ✓ | — | ✓ |
+
+### Botones
+
+Todos los botones con texto se pintan en un único sitio, `ButtonStyles`, según la importancia de su acción (los niveles de énfasis de Material):
+
+- **Relleno** (blanco en el tema oscuro, casi negro en el claro): la acción principal de una pantalla, como mucho uno a la vista. Pegar / Mover / Guardar aquí / Extraer en la barra de pegado, «Extraer en…» en la vista previa de un ZIP, Reiniciar en la pantalla de error.
+- **Con borde**: una acción importante que no es la principal (Copiar error en la pantalla de error). En rojo cuando destruye algo (Vaciar papelera); una acción destructiva nunca va rellena.
+- **Solo texto**, en el color de acento: acciones menores (Cancelar mientras se busca) y todos los botones de los diálogos. Los de los diálogos lo toman de `textAppearanceButton` en el tema.
+- Los rótulos se escriben como una frase, nunca en mayúsculas. Los botones se dibujan con 40 dp de alto y esquinas de 12 dp dentro de una zona de pulsación de 48 dp.
+- Los botones de solo icono son cuadrados de 48 dp (`ButtonStyles.iconButtonSize`) y usan iconos propios de la app.
+- En los layouts estos botones son `TextView` normales: el tema Material convierte un `<Button>` en `MaterialButton` y lo tiñe con el color de acento. `ButtonStyles` hace que se anuncien como botones a los servicios de accesibilidad.
 
 ---
 
@@ -208,6 +219,8 @@ Las acciones visibles en la barra inferior varían según la pestaña activa y l
 
 ## Versiones y changelog
 
+**Aviso de instalación v1.4.1:** firmada con una clave nueva. Hay que desinstalar las versiones anteriores antes de instalarla; esto borra los ajustes y el historial local de la app.
+
 **Tags publicados:**
 
 - **v1.0.0:** Baseline inicial.
@@ -228,6 +241,7 @@ Las acciones visibles en la barra inferior varían según la pestaña activa y l
 - **v1.3.3:** La papelera del sistema se detecta ahora mediante consulta a MediaStore (mismo enfoque que Google Photos), solucionando elementos que no aparecían en la pantalla de Papelera. El recuento de elementos de carpeta incluye tanto la papelera del sistema como la papelera de la app. En Recientes solo aparecen carpetas ancladas automáticamente; las no ancladas ya no se añaden al escanear. El icono de papelera es visible en las pestañas Almacenamiento y Recientes. Nuevo diálogo de comprobador de actualizaciones (una vez al día).
 - **v1.3.4:** App registrada como manejador de ACTION_VIEW — aparece en "Abrir con…" desde cualquier app; el fichero abierto se añade a Recientes y el explorador navega a su carpeta. App registrada como manejador de ACTION_GET_CONTENT — aparece como selector de archivos cuando otras apps solicitan adjuntar o subir un fichero (mensajería, correo, almacenamiento en la nube, etc.); al seleccionar un archivo se devuelve su URI al llamador mediante setResult y se cierra la app. Autodescubrimiento de Recientes y escaneo de MediaStore en segundo plano eliminados (deprecados); solo aparecen ficheros abiertos manualmente o anclados. Volver a abrir un fichero ya presente en Recientes actualiza su marca de tiempo de acceso sin cambiar su posición (nuevo RecentManager.touch()).
 - **v1.3.5:** Autodescubrimiento de Recientes restaurado mediante una consulta única a `MediaStore.Files` — sin rutas hardcodeadas; cubre imágenes, vídeo, audio, documentos (MEDIA_TYPE_DOCUMENT) y ficheros MEDIA_TYPE_NONE con una whitelist de extensiones conocidas (zip, apk, pdf, docx, epub, etc.). Se usa `DATE_ADDED` de MediaStore como timestamp de llegada en lugar de `File.lastModified()`, corrigiendo fotos de WhatsApp/Telegram con fechas históricas. Gesto pull-to-refresh en Recientes fuerza un escaneo inmediato (omite el throttle de 5 minutos). Volver a Recientes tras ≥30 segundos también lanza un escaneo forzado. Corregido el tamaño del `LruCache` (era 20 KB fijo — menor que una miniatura; ahora 1/8 de la heap). Corregido el bug de bucle de descubrimiento (el scan se relanzaba en cada `loadRecentFiles`, provocando ciclos de `notifyDataSetChanged` y múltiples taps para abrir). Corregido el gesto pull-to-refresh en carpetas vacías y resultados de búsqueda vacíos (`SwipeRefreshLayout` quedaba en `GONE`).
+- **v1.4.1:** Botones: la clase nueva `ButtonStyles` es la única fuente del aspecto de los botones con texto (relleno, con borde, con borde rojo para lo destructivo y solo texto en color de acento), aplicada en `MainActivity`, `TrashActivity`, `ZipActivity` y `CrashActivity`; los botones de los diálogos pierden las mayúsculas con `textAppearanceButton` en el tema; los botones de icono miden 48 dp y usan iconos propios (`ic_close`); borrado `bg_paste_btn.xml`. El orden de la barra de selección es ahora Mover, Copiar, Renombrar, Eliminar, Info (o Fijar en Recientes). Actualizador: `UpdateChecker` sigue descargando el APK con `DownloadManager`, pero ya no guarda la descarga pendiente, ni registra un receptor, ni abre el instalador (eliminados `resumePendingDownload()` y sus auxiliares); solo muestra un aviso que explica cómo instalarlo. Gradle wrapper actualizado a 8.7 (compatible con AGP 8.2.2). `versionCode` 10401.
 - **v1.4.0:** Búsqueda: expresiones regulares con RE2/J (`SearchMatcher`), con un conmutador `.*` y un diálogo de ayuda; la búsqueda se lanza con la lupa o la tecla de búsqueda del teclado, no en cada pulsación; `SearchHistory` guarda los 10 últimos textos buscados y los ofrece bajo el campo de búsqueda vacío. Navegación: la pila de «atrás» guarda entradas `BackEntry` (carpeta, posición de la lista y, en las búsquedas, texto, modo y resultados), así que al volver se recupera la posición y se regresa a los resultados sin repetir la búsqueda; el título es «Resultados» mientras se muestran. Compartir carpetas: `FolderZipper` comprime la selección en un único ZIP con nombre en la caché (`shared_zips`), y al volver la app pregunta si conservarlo o borrarlo. Ficheros ZIP: `ZipActivity` previsualiza un ZIP por carpetas, abre ficheros sueltos (`ZipExtractor.extractEntry` en `zip_opened`) y extrae el ZIP entero o la carpeta en pantalla en una carpeta nueva (`ZipExtractor.extract`: nunca sobrescribe, rechaza entradas que apuntan fuera del destino, comprueba el CRC, avisa de los ZIP cifrados y lee nombres en página de códigos de DOS); `ACTION_VIEW` vuelve a registrarse, solo para tipos ZIP y `application/octet-stream`. Almacenamiento extraíble: `StorageVolumes` obtiene las unidades USB y tarjetas SD de `StorageManager`; fila arriba del almacenamiento interno, ruta superior por unidad, `ACTION_VIEW` para `vnd.android.document/root` («Explorar» en la notificación del sistema), entradas `root-path` en `file_paths.xml`, solo borrado definitivo y vuelta al almacenamiento interno cuando la unidad desaparece. Actualizador: la descarga pendiente se guarda y `resumePendingDownload()` abre el instalador en el siguiente `onResume` si la descarga terminó con la app cerrada o en segundo plano. `RecentManager` guarda rutas canónicas. Eliminados `FileOperations.copy`/`move`, sin uso, con sus mensajes fijos en español; la etiqueta de grupos de Recientes es ahora un recurso de texto. El `versionCode` sigue ahora la fórmula mayor×10000 + menor×100 + parche (10400).
 - **v1.3.10:** Recientes: el orden de la lista lo da solo `RecentManager` (fijados primero y después lo más reciente; `MainActivity` ya no reordena por fecha de acceso), las filas fijadas comparten una única cabecera "Fijados" y `RecentManager.trim()` conserva todos los fijados más los 50 no fijados más nuevos, en lugar de 50 entradas en total. `NameLabels`: una etiqueta de texto empieza siempre por el comienzo del nombre (`LA C` si el comienzo común es corto, `F…E` si es largo) en lugar de un carácter suelto de mitad del nombre. `versionCode` pasa a 1310; las versiones posteriores deben usar un número mayor, calculado como mayor × 10000 + menor × 100 + parche (10311 para la 1.3.11, 10400 para la 1.4.0).
 - **v1.3.9:** Desplazamiento rápido: `FastScrollRecyclerView` (Almacenamiento, Recientes, Papelera) dibuja una barra fina arrastrable y, mientras se arrastra, una burbuja que aporta el adaptador mediante `LabelProvider`; `NameLabels` salta el comienzo común de las series largas de nombres parecidos y las etiqueta con la fecha del nombre o los primeros caracteres distintos. `FileOperations.rename()` se niega a sustituir otro elemento existente. "Guardar como" ya no recorta a 80 caracteres los nombres confirmados, y el portapapeles solo se consume al confirmar el pegado. `onNewIntent()` atiende los accesos directos de carpeta. `UpdateChecker`: receptor de descargas registrado como `RECEIVER_EXPORTED` en el contexto de la aplicación (el aviso de descarga completada lo envía el proveedor de descargas del sistema, así que un receptor no exportado nunca lo recibe), las comprobaciones fallidas se avisan en la comprobación manual, las versiones descartadas se vuelven a ofrecer en la comprobación manual y no se muestra el diálogo sobre una actividad cerrada. Las copias canceladas o fallidas eliminan su destino parcial. Eliminar o enviar a la papelera un único elemento usa el camino en segundo plano. Cachés de miniaturas de `TrashActivity` y `RecentAdapter` dimensionadas a 1/8 de la memoria. Pruebas instrumentadas añadidas en `app/src/androidTest`.

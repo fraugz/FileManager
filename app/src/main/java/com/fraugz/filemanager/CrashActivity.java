@@ -65,8 +65,8 @@ public class CrashActivity extends AppCompatActivity {
         final String finalError = error;
         Button btnCopy = new Button(this);
         btnCopy.setText(R.string.copy_error);
-        btnCopy.setTextColor(0xFFFFFFFF);
-        btnCopy.setBackgroundColor(0xFF2C2C2E);
+        // This screen is always dark, whatever the theme.
+        ButtonStyles.outlined(btnCopy, true, 1f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         lp.setMarginEnd(12);
@@ -80,8 +80,7 @@ public class CrashActivity extends AppCompatActivity {
 
         Button btnRestart = new Button(this);
         btnRestart.setText(R.string.restart);
-        btnRestart.setTextColor(0xFFFFFFFF);
-        btnRestart.setBackgroundColor(0xFF1E88E5);
+        ButtonStyles.filled(btnRestart, true, 1f);
         btnRestart.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         btnRestart.setOnClickListener(v -> {

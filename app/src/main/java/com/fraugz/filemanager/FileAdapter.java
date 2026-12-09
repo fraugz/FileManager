@@ -240,7 +240,7 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
         h.btnMore.setOnClickListener(null);
 
         setSquareSize(h.icon, dp(44f * uiScale));
-        setSquareSize(h.btnMore, dp(40f * uiScale));
+        setSquareSize(h.btnMore, ButtonStyles.iconButtonSize(h.btnMore.getContext(), uiScale));
 
         h.itemView.setOnClickListener(v -> listener.onItemClick(item));
         h.itemView.setOnLongClickListener(v -> { listener.onItemLongClick(item); return true; });

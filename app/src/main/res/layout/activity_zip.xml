@@ -75,22 +75,14 @@
         android:paddingTop="10dp"
         android:paddingBottom="14dp"
         android:visibility="gone">
-        <!-- A plain text view: the theme tints the background of a Button with its accent colour. -->
+        <!-- A plain text view, styled by ButtonStyles: the theme would tint a Button. -->
         <TextView
             android:id="@+id/btn_extract"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:clickable="true"
-            android:focusable="true"
             android:drawableStart="@drawable/ic_extract"
             android:drawablePadding="12dp"
-            android:gravity="start|center_vertical"
-            android:textSize="15sp"/>
+            android:gravity="start|center_vertical"/>
     </LinearLayout>
 
 </LinearLayout>

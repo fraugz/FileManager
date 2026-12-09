@@ -13,7 +13,7 @@ argument-hint: "New version number, e.g. 1.3.5"
 ## Project facts
 - **Repo**: `fraugz/FileManager` (gh CLI configured)
 - **Package**: `com.fraugz.filemanager`
-- **Workspace root**: `c:\Users\50023654\Downloads\GestorArchivos3`
+- **Workspace root**: `C:\sync\android-proyects\FileManager`
 - **Language**: Java (Android)
 - **License**: MIT — year in `LICENSE` line 1 must be current year
 
@@ -117,7 +117,7 @@ in the final report instead of failing the release.
 ## Step 7 — Build release APK
 
 ```powershell
-cd "c:\Users\50023654\Downloads\GestorArchivos3"
+cd "C:\sync\android-proyects\FileManager"
 .\gradlew.bat --no-daemon --console=plain :app:assembleRelease
 ```
 

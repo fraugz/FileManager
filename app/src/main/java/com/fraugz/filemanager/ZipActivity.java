@@ -3,9 +3,7 @@ package com.fraugz.filemanager;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -375,17 +373,7 @@ public class ZipActivity extends AppCompatActivity {
         pathLabel.setTextColor(textSecondary);
         emptyLabel.setTextColor(textSecondary);
 
-        // The extract button takes the colours of the screen itself, with a thin outline.
-        TextView extract = findViewById(R.id.btn_extract);
-        float density = getResources().getDisplayMetrics().density;
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(bgMain);
-        shape.setCornerRadius(12 * density);
-        shape.setStroke(Math.max(1, Math.round(density)), textPrimary);
-        extract.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), shape, null));
-        extract.setTextColor(textPrimary);
-        extract.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * uiScale);
-        extract.setCompoundDrawableTintList(ColorStateList.valueOf(textPrimary));
+        ButtonStyles.filled(findViewById(R.id.btn_extract), isDark, uiScale);
     }
 
     private static int iconFor(ZipExtractor.Entry entry) {
