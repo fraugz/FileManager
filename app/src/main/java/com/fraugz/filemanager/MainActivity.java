@@ -425,7 +425,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (actionRenameIcon != null) actionRenameIcon.setColorFilter(iconTint);
         if (actionInfoIcon != null) actionInfoIcon.setColorFilter(iconTint);
 
-        int[] iconBtns = {R.id.btn_search, R.id.btn_search_run, R.id.btn_search_help, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow, R.id.btn_select_all_inline, R.id.btn_new_folder_inline, R.id.btn_home_inline, R.id.btn_clear_recent, R.id.btn_select_all_recent, R.id.btn_select_day_recent};
+        int[] iconBtns = {R.id.btn_search, R.id.btn_search_run, R.id.btn_search_help, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow, R.id.btn_back_inline, R.id.btn_select_all_inline, R.id.btn_new_folder_inline, R.id.btn_home_inline, R.id.btn_clear_recent, R.id.btn_select_all_recent, R.id.btn_select_day_recent};
         for (int id : iconBtns) {
             View v = findViewById(id);
             if (v instanceof ImageButton) ((ImageButton) v).setColorFilter(iconTint);
@@ -482,7 +482,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         // The buttons inside the search and paste bars stay at 48 dp: those bars do not grow.
         int iconButton = ButtonStyles.iconButtonSize(this, uiScale);
         int[] scaledIconButtons = {R.id.btn_search, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow,
-                R.id.btn_new_folder_inline, R.id.btn_select_all_inline, R.id.btn_home_inline,
+                R.id.btn_new_folder_inline, R.id.btn_back_inline, R.id.btn_select_all_inline, R.id.btn_home_inline,
                 R.id.btn_select_day_recent, R.id.btn_select_all_recent, R.id.btn_clear_recent};
         for (int id : scaledIconButtons) {
             setSquareSize(findViewById(id), iconButton);
@@ -704,6 +704,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         setClickSafe(R.id.btn_select_all_inline, v -> toggleSelectAllInline());
         setClickSafe(R.id.btn_new_folder_inline, v -> showNewFolderDialog());
         setClickSafe(R.id.btn_home_inline, v -> navigateToStorageRoot());
+        setClickSafe(R.id.btn_back_inline, v -> onBackPressed());
         setClickSafe(R.id.btn_paste,             v -> pasteClipboard());
         setClickSafe(R.id.btn_paste_dismiss,     v -> {
             clipboardFiles.clear();
@@ -2440,7 +2441,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         } else {
             // STORAGE: existing behavior + pin for folder selections
-            boolean showInfo   = hasSingleItem;
+            boolean showInfo   = true;
             boolean showRename = hasSingleItem;
             boolean showPinFolder = allDirs;
 
@@ -2534,8 +2535,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void showInfoForSelection() {
         List<File> sel = getSelectedFiles();
-        if (sel.size() != 1) {
-            toast(getString(R.string.select_single_file_for_info));
+        if (sel.isEmpty()) {
+            toast(getString(R.string.no_items_selected));
+            return;
+        }
+        if (sel.size() > 1) {
+            showTotalSizeForSelection(sel);
             return;
         }
         showDetails(new FileItem(sel.get(0)));
@@ -5642,15 +5647,75 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         String type = getDetailsTypeText(f);
         String createdAt = getFileCreatedAt(f);
         String modifiedAt = item.getFormattedDate();
-        new AlertDialog.Builder(this).setTitle(R.string.details_title)
-            .setMessage(getString(R.string.details_message,
-                    f.getName(),
-                    type,
-                    item.getFormattedSize(this),
-                    createdAt,
-                    modifiedAt,
-                    f.getAbsolutePath()))
-            .setPositiveButton(R.string.close, null).show();
+        String baseSize = item.getFormattedSize(this);
+        java.util.function.Function<String, String> message = size -> getString(R.string.details_message,
+                f.getName(), type, size, createdAt, modifiedAt, f.getAbsolutePath());
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.details_title)
+            .setMessage(message.apply(f.isDirectory()
+                    ? baseSize + " · " + getString(R.string.calculating_size) : baseSize))
+            .setPositiveButton(R.string.close, null)
+            .setOnDismissListener(d -> cancelled.set(true))
+            .show();
+        if (!f.isDirectory()) return;
+        new Thread(() -> {
+            long total = computeTotalSize(Collections.singletonList(f), cancelled);
+            if (cancelled.get()) return;
+            mainHandler.post(() -> {
+                if (dialog.isShowing()) {
+                    dialog.setMessage(message.apply(baseSize + " · " + TrashManager.formatSize(total)));
+                }
+            });
+        }, "folder-size").start();
+    }
+
+    private void showTotalSizeForSelection(List<File> sel) {
+        if (sel.isEmpty()) return;
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        String header = getString(R.string.selected_count, sel.size());
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.details_title)
+            .setMessage(header + "\n" + getString(R.string.total_size_label, getString(R.string.calculating_size)))
+            .setPositiveButton(R.string.close, null)
+            .setOnDismissListener(d -> cancelled.set(true))
+            .show();
+        List<File> copy = new ArrayList<>(sel);
+        new Thread(() -> {
+            long total = computeTotalSize(copy, cancelled);
+            if (cancelled.get()) return;
+            mainHandler.post(() -> {
+                if (dialog.isShowing()) {
+                    dialog.setMessage(header + "\n" + getString(R.string.total_size_label, TrashManager.formatSize(total)));
+                }
+            });
+        }, "selection-size").start();
+    }
+
+    private static long computeTotalSize(List<File> roots, AtomicBoolean cancelled) {
+        long total = 0;
+        java.util.ArrayDeque<File> stack = new java.util.ArrayDeque<>();
+        for (File root : roots) {
+            if (root == null) continue;
+            if (root.isDirectory()) stack.push(root); else total += root.length();
+        }
+        while (!stack.isEmpty() && !cancelled.get()) {
+            File dir = stack.pop();
+            File[] children = dir.listFiles();
+            if (children == null) continue;
+            for (File child : children) {
+                if (child.isDirectory()) {
+                    try {
+                        // Skip symlinked folders to avoid loops and double counting.
+                        if (!child.getCanonicalPath().equals(child.getAbsolutePath())) continue;
+                    } catch (java.io.IOException e) {
+                        continue;
+                    }
+                    stack.push(child);
+                } else {
+                    total += child.length();
+                }
+            }
+        }
+        return total;
     }
 
     private String getDetailsTypeText(File file) {

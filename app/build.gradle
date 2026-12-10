@@ -55,8 +55,13 @@ android {
                 signingConfig signingConfigs.release
             }
         }
+        prueba {
+            // Installs next to the real app as "FM Prueba"; debug-signed.
+            initWith debug
+            applicationIdSuffix ".prueba"
+            versionNameSuffix "-prueba"
+        }
     }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
