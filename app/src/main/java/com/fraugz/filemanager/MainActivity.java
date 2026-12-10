@@ -1814,18 +1814,19 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         recursiveSearchThread = new Thread(() -> {
             SearchMatcher matcher = compileSearchMatcher(query, regex, requestId);
             if (matcher == null) return;
-            List<FileItem> results = new ArrayList<>();
-            int[] scanned = new int[]{0};
-            recursiveCollect(rootDir, matcher, results, scanned, requestId);
+            SearchCollector collector = new SearchCollector();
+            recursiveCollect(rootDir, matcher, collector, requestId);
             if (recursiveSearchCancelled || requestId != searchRequestId) return;
 
+            // Matches were shown as they came, in the order the folders were read; now sort them.
+            List<FileItem> sorted = sortSearchResults(collector.all);
             mainHandler.post(() -> {
                 if (recursiveSearchCancelled || requestId != searchRequestId) return;
                 fileItems.clear();
-                fileItems.addAll(results);
+                fileItems.addAll(sorted);
                 setSearchResultsShown(true);
                 if (adapter != null) adapter.notifyDataSetChanged();
-                if (recycler != null) recycler.scrollToPosition(0);
+                if (!collector.published && recycler != null) recycler.scrollToPosition(0);
                 boolean empty = fileItems.isEmpty();
                 if (swipeRefresh != null) swipeRefresh.setVisibility(View.VISIBLE);
                 if (emptyView != null)    emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
@@ -1835,34 +1836,97 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         recursiveSearchThread.start();
     }
 
-    private void recursiveCollect(File dir, SearchMatcher matcher, List<FileItem> out, int[] scanned, int requestId) {
+    /** Matches found so far by the search thread, and the ones not yet handed to the list. */
+    private static final class SearchCollector {
+        static final long FLUSH_INTERVAL_MS = 300;
+        final List<FileItem> all = new ArrayList<>();
+        final List<FileItem> pending = new ArrayList<>();
+        int scanned;
+        long lastFlushMs = System.currentTimeMillis();
+        boolean published;
+    }
+
+    private void recursiveCollect(File dir, SearchMatcher matcher, SearchCollector c, int requestId) {
         if (dir == null || recursiveSearchCancelled || requestId != searchRequestId) return;
         File[] files = dir.listFiles();
         if (files == null) return;
 
-        Arrays.sort(files, getComparator());
         for (File f : files) {
             if (recursiveSearchCancelled || requestId != searchRequestId) return;
             if (f.getName().startsWith(".")) continue;
 
-            scanned[0]++;
+            c.scanned++;
             if (matcher.matches(f.getName())) {
-                out.add(new FileItem(f));
+                FileItem item = new FileItem(f);
+                c.all.add(item);
+                c.pending.add(item);
             }
 
-            if (scanned[0] % 120 == 0) {
-                int currentScanned = scanned[0];
+            if (c.scanned % 120 == 0) {
+                long now = System.currentTimeMillis();
+                if (!c.pending.isEmpty() && now - c.lastFlushMs >= SearchCollector.FLUSH_INTERVAL_MS) {
+                    publishSearchBatch(new ArrayList<>(c.pending), !c.published, requestId);
+                    c.pending.clear();
+                    c.published = true;
+                    c.lastFlushMs = now;
+                }
+                int currentScanned = c.scanned;
+                int found = c.all.size();
                 mainHandler.post(() -> {
                     if (!recursiveSearchCancelled && requestId == searchRequestId) {
-                        showSearchProgress(true, getString(R.string.searching) + " " + currentScanned);
+                        showSearchProgress(true, getString(R.string.searching) + " " + currentScanned
+                                + (found > 0 ? " · " + found : ""));
                     }
                 });
             }
 
             if (f.isDirectory()) {
-                recursiveCollect(f, matcher, out, scanned, requestId);
+                recursiveCollect(f, matcher, c, requestId);
             }
         }
+    }
+
+    private void publishSearchBatch(List<FileItem> batch, boolean first, int requestId) {
+        mainHandler.post(() -> {
+            if (recursiveSearchCancelled || requestId != searchRequestId) return;
+            if (first) {
+                fileItems.clear();
+                setSearchResultsShown(true);
+                fileItems.addAll(batch);
+                if (adapter != null) adapter.notifyDataSetChanged();
+                if (recycler != null) recycler.scrollToPosition(0);
+            } else {
+                int start = fileItems.size();
+                fileItems.addAll(batch);
+                if (adapter != null) adapter.notifyItemRangeInserted(start, batch.size());
+            }
+            if (swipeRefresh != null) swipeRefresh.setVisibility(View.VISIBLE);
+            if (emptyView != null) emptyView.setVisibility(View.GONE);
+        });
+    }
+
+    /** Sorts like the folder list does, but reads each file's date or size once, not on every comparison. */
+    private List<FileItem> sortSearchResults(List<FileItem> items) {
+        final int mode = sortMode;
+        final int n = items.size();
+        final boolean[] dir = new boolean[n];
+        final long[] key = new long[n];
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            File f = items.get(i).getFile();
+            dir[i] = f.isDirectory();
+            if (mode == SORT_DATE) key[i] = f.lastModified();
+            else if (mode == SORT_SIZE) key[i] = dir[i] ? 0 : f.length();
+            order[i] = i;
+        }
+        Arrays.sort(order, (a, b) -> {
+            if (dir[a] != dir[b]) return dir[a] ? -1 : 1;
+            if (mode == SORT_DATE || mode == SORT_SIZE) return Long.compare(key[b], key[a]);
+            return items.get(a).getName().compareToIgnoreCase(items.get(b).getName());
+        });
+        List<FileItem> sorted = new ArrayList<>(n);
+        for (Integer i : order) sorted.add(items.get(i));
+        return sorted;
     }
 
     /**
