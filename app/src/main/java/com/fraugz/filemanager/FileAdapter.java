@@ -54,12 +54,14 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
     private boolean darkTheme = true;
     private float uiScale = 1.0f;
     private boolean recentMode = false;
+    private boolean gridMode = false;
+    private int gridCellPx = 0;
     private int fastScrollLabelMode = LABEL_INITIAL;
     private String[] nameLabels;
     private final Map<String, Long> recentAccessByPath = new HashMap<>();
     private final Map<String, Boolean> recentPinnedByPath = new HashMap<>();
     private final Listener listener;
-    private final ExecutorService thumbExecutor = Executors.newFixedThreadPool(2);
+    private final ExecutorService thumbExecutor = Executors.newFixedThreadPool(4);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     // Cache size: 1/8 of available heap in KB (typically 4–16 MB on modern devices).
     // sizeOf returns KB so maxSize must also be in KB.
@@ -90,6 +92,16 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
     public void setDarkTheme(boolean dark) { this.darkTheme = dark; }
     public void setUiScale(float scale) { this.uiScale = Math.max(0.90f, Math.min(1.30f, scale)); notifyDataSetChanged(); }
     public void setRecentMode(boolean mode) { this.recentMode = mode; }
+
+    /** Mosaic cells show a square thumbnail of cellPx and the name below; list rows are unchanged. */
+    public void setGridMode(boolean grid, int cellPx) {
+        this.gridMode = grid;
+        this.gridCellPx = cellPx;
+        notifyDataSetChanged();
+    }
+
+    @Override
+    public int getItemViewType(int position) { return gridMode ? 1 : 0; }
     public void setFastScrollLabelMode(int mode) { this.fastScrollLabelMode = mode; }
 
     /** Labels a row with whatever the list is ordered by, so the drag shows how far it has got. */
@@ -128,7 +140,8 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_file, parent, false);
+        View v = LayoutInflater.from(parent.getContext())
+                .inflate(viewType == 1 ? R.layout.item_file_grid : R.layout.item_file, parent, false);
         return new ViewHolder(v);
     }
 
@@ -152,7 +165,7 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
         // Texts
         h.name.setTextColor(colorText);
         h.meta.setTextColor(colorMeta);
-        h.name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * uiScale);
+        h.name.setTextSize(TypedValue.COMPLEX_UNIT_SP, (gridMode ? 12f : 15f) * uiScale);
         h.meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * uiScale);
         long accessTs = getAccessTimestamp(file);
         h.meta.setText(formatDateTime(accessTs) + "  ·  " + item.getFormattedSize(h.itemView.getContext()));
@@ -189,14 +202,20 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
             android.content.res.ColorStateList.valueOf(colorIcon));
         h.btnMore.setColorFilter(colorMoreTint);
         h.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int iconPadding = dp(8f * uiScale);
+        int iconPadding = dp((gridMode ? 24f : 8f) * uiScale);
         h.icon.setPadding(iconPadding, iconPadding, iconPadding, iconPadding);
 
         // File name
         h.name.setText(item.getName());
-        h.name.setSingleLine(false);
-        h.name.setEllipsize(null);
-        h.name.setMaxLines(Integer.MAX_VALUE);
+        if (gridMode) {
+            h.name.setSingleLine(false);
+            h.name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            h.name.setMaxLines(2);
+        } else {
+            h.name.setSingleLine(false);
+            h.name.setEllipsize(null);
+            h.name.setMaxLines(Integer.MAX_VALUE);
+        }
 
         // Icon resource
         if (item.isDirectory()) {
@@ -239,7 +258,15 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
         h.btnMore.setVisibility(View.GONE);
         h.btnMore.setOnClickListener(null);
 
-        setSquareSize(h.icon, dp(44f * uiScale));
+        if (gridMode) {
+            ViewGroup.LayoutParams lp = h.icon.getLayoutParams();
+            if (lp != null && lp.height != gridCellPx) {
+                lp.height = gridCellPx;
+                h.icon.setLayoutParams(lp);
+            }
+        } else {
+            setSquareSize(h.icon, dp(44f * uiScale));
+        }
         setSquareSize(h.btnMore, ButtonStyles.iconButtonSize(h.btnMore.getContext(), uiScale));
 
         h.itemView.setOnClickListener(v -> listener.onItemClick(item));
@@ -477,7 +504,8 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
     }
 
     private void bindImagePreview(File file, ImageView iconView) {
-        String key = file.getAbsolutePath() + "#" + file.lastModified();
+        final boolean grid = gridMode;
+        String key = file.getAbsolutePath() + "#" + file.lastModified() + (grid ? "#g" + gridCellPx : "");
         iconView.setTag(key);
 
         Bitmap cached = previewCache.get(key);
@@ -494,7 +522,7 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
                 bounds.inJustDecodeBounds = true;
                 BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
 
-                int target = Math.max(96, dp(44f * uiScale));
+                int target = grid ? Math.max(96, gridCellPx) : Math.max(96, dp(44f * uiScale));
                 int sample = 1;
                 while ((bounds.outWidth / sample) > target * 2 || (bounds.outHeight / sample) > target * 2) {
                     sample *= 2;

@@ -21,6 +21,11 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_search"
             android:tint="#FFFFFF" android:contentDescription="@string/search_files"/>
+        <ImageButton android:id="@+id/btn_view_mode"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_view_grid"
+            android:tint="#FFFFFF" android:contentDescription="@string/view_grid"/>
         <ImageButton android:id="@+id/btn_filter"
             android:layout_width="48dp" android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"

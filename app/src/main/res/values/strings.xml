@@ -69,6 +69,8 @@
     <string name="search_help_title">How to search</string>
     <string name="search_help_text">Type and tap the magnifier (or Search on the keyboard).\n\nStorage searches the open folder and its subfolders; Recents searches its list.\nCase is ignored, accents are not: \"milan\" does not find \"Milán\".\n\nPLAIN TEXT (.* off)\nFinds the names that contain what you typed.\nExample: trip\n\nREGULAR EXPRESSION (.* on)\n. → any character\n.* → any text: 20.*milán\n^ → starts with: ^IMG_\n$ → ends with: \\.pdf$\n\\d → a digit: IMG_\\d{4}\n| → one or the other: \\.(jpg|png)$\n[ ] → one of several characters: photo[123]\n\\ → before . ( ) [ ] + * ? to search for them literally: photo\\(1\\)\n\n\\1 and lookahead are not supported.</string>
     <string name="filter">Filter</string>
+    <string name="view_grid">Mosaic view</string>
+    <string name="view_list">List view</string>
     <string name="searching">Searching...</string>
     <string name="loading">Loading...</string>
     <string name="empty_folder">This folder is empty</string>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mosaic cell. Keeps the ids of item_file so FileAdapter binds both with the same ViewHolder. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/item_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="6dp">
+
+    <ImageView android:id="@+id/icon"
+        android:layout_width="match_parent" android:layout_height="96dp"
+        android:background="@drawable/bg_icon_circle" android:scaleType="fitCenter"/>
+
+    <TextView android:id="@+id/name"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end" android:gravity="center_horizontal" android:maxLines="2"
+        android:textColor="#FFFFFF" android:textSize="12sp"/>
+
+    <TextView android:id="@+id/meta"
+        android:layout_width="0dp" android:layout_height="0dp"
+        android:visibility="gone"/>
+    <TextView android:id="@+id/recent_day_header"
+        android:layout_width="0dp" android:layout_height="0dp"
+        android:visibility="gone"/>
+    <ImageButton android:id="@+id/btn_more"
+        android:layout_width="0dp" android:layout_height="0dp"
+        android:visibility="gone"/>
+    <ImageView android:id="@+id/pin_badge"
+        android:layout_width="0dp" android:layout_height="0dp"
+        android:visibility="gone"/>
+
+</LinearLayout>

@@ -69,6 +69,8 @@
     <string name="search_help_title">Cómo buscar</string>
     <string name="search_help_text">Escribe y pulsa la lupa (o Buscar en el teclado).\n\nEn Almacenamiento se busca en la carpeta abierta y en sus subcarpetas; en Recientes, en la lista.\nNo distingue mayúsculas, pero sí acentos: «milan» no encuentra «Milán».\n\nTEXTO NORMAL (.* apagado)\nEncuentra los nombres que contienen lo escrito.\nEjemplo: viaje\n\nEXPRESIÓN REGULAR (.* encendido)\n. → cualquier carácter\n.* → cualquier texto: 20.*milán\n^ → empieza por: ^IMG_\n$ → termina en: \\.pdf$\n\\d → un dígito: IMG_\\d{4}\n| → una cosa u otra: \\.(jpg|png)$\n[ ] → uno de varios caracteres: foto[123]\n\\ → delante de . ( ) [ ] + * ? para buscarlos tal cual: foto\\(1\\)\n\nNo admite \\1 ni lookahead.</string>
     <string name="filter">Filtrar</string>
+    <string name="view_grid">Vista en mosaico</string>
+    <string name="view_list">Vista en lista</string>
     <string name="operation_progress">Procesando %1$d/%2$d...</string>
     <string name="operation_cancelled">Operacion cancelada</string>
     <string name="cancelling">Cancelando...</string>

@@ -206,6 +206,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private boolean pendingSharedTextConfig = false;
     private boolean clipboardIsCopy = false;
     private boolean regexSearch = false;
+    private static final String VIEW_PREFS = "view";
+    private static final String KEY_GRID_VIEW = "grid";
+    private boolean gridView = false;
+    private DividerItemDecoration listDivider;
     private String submittedQuery = "";
     private File sharedZipToReview;
     private File sharedZipKeepDir;
@@ -425,7 +429,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (actionRenameIcon != null) actionRenameIcon.setColorFilter(iconTint);
         if (actionInfoIcon != null) actionInfoIcon.setColorFilter(iconTint);
 
-        int[] iconBtns = {R.id.btn_search, R.id.btn_search_run, R.id.btn_search_help, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow, R.id.btn_back_inline, R.id.btn_select_all_inline, R.id.btn_new_folder_inline, R.id.btn_home_inline, R.id.btn_clear_recent, R.id.btn_select_all_recent, R.id.btn_select_day_recent};
+        int[] iconBtns = {R.id.btn_search, R.id.btn_view_mode, R.id.btn_search_run, R.id.btn_search_help, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow, R.id.btn_back_inline, R.id.btn_select_all_inline, R.id.btn_new_folder_inline, R.id.btn_home_inline, R.id.btn_clear_recent, R.id.btn_select_all_recent, R.id.btn_select_day_recent};
         for (int id : iconBtns) {
             View v = findViewById(id);
             if (v instanceof ImageButton) ((ImageButton) v).setColorFilter(iconTint);
@@ -481,7 +485,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         // The buttons inside the search and paste bars stay at 48 dp: those bars do not grow.
         int iconButton = ButtonStyles.iconButtonSize(this, uiScale);
-        int[] scaledIconButtons = {R.id.btn_search, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow,
+        int[] scaledIconButtons = {R.id.btn_search, R.id.btn_view_mode, R.id.btn_filter, R.id.btn_trash, R.id.btn_overflow,
                 R.id.btn_new_folder_inline, R.id.btn_back_inline, R.id.btn_select_all_inline, R.id.btn_home_inline,
                 R.id.btn_select_day_recent, R.id.btn_select_all_recent, R.id.btn_clear_recent};
         for (int id : scaledIconButtons) {
@@ -578,6 +582,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         View sortBtn = findViewById(R.id.btn_filter);
         if (sortBtn != null) sortBtn.setVisibility(tab == TAB_STORAGE ? View.VISIBLE : View.GONE);
+        View viewModeBtn = findViewById(R.id.btn_view_mode);
+        if (viewModeBtn != null) viewModeBtn.setVisibility(tab == TAB_STORAGE ? View.VISIBLE : View.GONE);
         View trashBtn = findViewById(R.id.btn_trash);
         if (trashBtn != null) trashBtn.setVisibility(View.VISIBLE);
         if (tab == TAB_RECENT) loadRecentFiles();
@@ -617,14 +623,50 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     // ─────────────────────── SETUP ───────────────────────────────────
 
+    private void toggleViewMode() {
+        gridView = !gridView;
+        getSharedPreferences(VIEW_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_GRID_VIEW, gridView).apply();
+        applyViewMode();
+    }
+
+    /** Switches Storage (folders and search results) between list rows and a mosaic of thumbnails. */
+    private void applyViewMode() {
+        if (recycler == null || adapter == null) return;
+        int firstVisible = 0;
+        if (recycler.getLayoutManager() instanceof LinearLayoutManager) {
+            firstVisible = ((LinearLayoutManager) recycler.getLayoutManager()).findFirstVisibleItemPosition();
+        }
+        if (gridView) {
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int spans = Math.max(3, screenWidth / dp(110f * uiScale));
+            int cellPx = screenWidth / spans - dp(12f);
+            recycler.removeItemDecoration(listDivider);
+            recycler.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(this, spans));
+            adapter.setGridMode(true, cellPx);
+        } else {
+            recycler.setLayoutManager(new LinearLayoutManager(this));
+            if (recycler.getItemDecorationCount() == 0) recycler.addItemDecoration(listDivider);
+            adapter.setGridMode(false, 0);
+        }
+        if (firstVisible > 0) recycler.scrollToPosition(firstVisible);
+        ImageButton button = findViewById(R.id.btn_view_mode);
+        if (button != null) {
+            button.setImageResource(gridView ? R.drawable.ic_view_list : R.drawable.ic_view_grid);
+            button.setContentDescription(getString(gridView ? R.string.view_list : R.string.view_grid));
+        }
+    }
+
     private void setupRecyclerViews() {
         if (recycler != null) {
             recycler.setLayoutManager(new LinearLayoutManager(this));
-            recycler.addItemDecoration(new DividerItemDecoration(this, DividerItemDecoration.VERTICAL));
+            listDivider = new DividerItemDecoration(this, DividerItemDecoration.VERTICAL);
+            recycler.addItemDecoration(listDivider);
             adapter = new FileAdapter(fileItems, this);
             adapter.setDarkTheme(isDark);
             adapter.setUiScale(uiScale);
             recycler.setAdapter(adapter);
+            gridView = getSharedPreferences(VIEW_PREFS, MODE_PRIVATE).getBoolean(KEY_GRID_VIEW, false);
+            applyViewMode();
         }
 
         if (recyclerRecent != null) {
@@ -695,6 +737,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
 
         setClickSafe(R.id.btn_search,            v -> toggleSearch());
+        setClickSafe(R.id.btn_view_mode,         v -> toggleViewMode());
         setClickSafe(R.id.btn_filter,            v -> showSortMenu(v));
         setClickSafe(R.id.btn_trash,             v -> startActivity(new Intent(this, TrashActivity.class)));
         setClickSafe(R.id.btn_overflow,          v -> startActivity(new Intent(this, SettingsActivity.class)));
@@ -951,6 +994,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (viewRecent != null)  viewRecent.setVisibility(View.GONE);
         View sortBtn = findViewById(R.id.btn_filter);
         if (sortBtn != null) sortBtn.setVisibility(View.VISIBLE);
+        View viewModeBtn = findViewById(R.id.btn_view_mode);
+        if (viewModeBtn != null) viewModeBtn.setVisibility(View.VISIBLE);
         View trashBtn = findViewById(R.id.btn_trash);
         if (trashBtn != null) trashBtn.setVisibility(View.VISIBLE);
     }
@@ -960,6 +1005,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (viewRecent != null)  viewRecent.setVisibility(View.VISIBLE);
         View sortBtn = findViewById(R.id.btn_filter);
         if (sortBtn != null) sortBtn.setVisibility(View.GONE);
+        View viewModeBtn = findViewById(R.id.btn_view_mode);
+        if (viewModeBtn != null) viewModeBtn.setVisibility(View.GONE);
         View trashBtn = findViewById(R.id.btn_trash);
         if (trashBtn != null) trashBtn.setVisibility(View.VISIBLE);
         // Force a fresh MediaStore scan if the user was away from Recents for more than 30s
