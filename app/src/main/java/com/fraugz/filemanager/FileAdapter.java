@@ -530,8 +530,9 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
 
                 BitmapFactory.Options opts = new BitmapFactory.Options();
                 opts.inSampleSize = Math.max(1, sample);
-                Bitmap bmp = BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
-                if (bmp == null) return;
+                Bitmap decoded = BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+                if (decoded == null) return;
+                final Bitmap bmp = applyExifOrientation(file, decoded);
 
                 previewCache.put(key, bmp);
                 mainHandler.post(() -> {
@@ -549,6 +550,31 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder>
                 });
             }
         });
+    }
+
+    /** Photos are stored as the sensor saw them; the EXIF tag says how to turn them upright. */
+    private static Bitmap applyExifOrientation(File file, Bitmap bmp) {
+        try {
+            int orientation = new android.media.ExifInterface(file.getAbsolutePath())
+                    .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,
+                            android.media.ExifInterface.ORIENTATION_NORMAL);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            switch (orientation) {
+                case android.media.ExifInterface.ORIENTATION_ROTATE_90:  m.postRotate(90); break;
+                case android.media.ExifInterface.ORIENTATION_ROTATE_180: m.postRotate(180); break;
+                case android.media.ExifInterface.ORIENTATION_ROTATE_270: m.postRotate(270); break;
+                case android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL: m.postScale(-1, 1); break;
+                case android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL:   m.postScale(1, -1); break;
+                case android.media.ExifInterface.ORIENTATION_TRANSPOSE:  m.postRotate(90); m.postScale(-1, 1); break;
+                case android.media.ExifInterface.ORIENTATION_TRANSVERSE: m.postRotate(270); m.postScale(-1, 1); break;
+                default: return bmp;
+            }
+            Bitmap turned = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+            if (turned != bmp) bmp.recycle();
+            return turned;
+        } catch (Exception | OutOfMemoryError e) {
+            return bmp;
+        }
     }
 
     static class ViewHolder extends RecyclerView.ViewHolder {
