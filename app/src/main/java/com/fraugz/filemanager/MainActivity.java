@@ -2717,20 +2717,59 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             return;
         }
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        showDeleteChoiceDialog(getString(R.string.confirm_delete_selected_message, sel.size()),
+                () -> runDeleteSelectionWithProgress(sel, false),
+                () -> showDeleteForeverWarningForSelection(sel));
+    }
+
+    /** Three stacked choices, each with an icon: cancel, move to trash (blue), delete permanently (red). */
+    private void showDeleteChoiceDialog(String message, Runnable moveToTrash, Runnable deleteForever) {
+        final AlertDialog[] holder = new AlertDialog[1];
+        int blue = isDark ? 0xFF64B5F6 : 0xFF1565C0;
+        int red = 0xFFD32F2F;
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        TextView msg = new TextView(this);
+        msg.setText(message);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        msg.setTextColor(isDark ? 0xFFDDDDDD : 0xFF333333);
+        msg.setPadding(dp(8), 0, dp(8), dp(12));
+        box.addView(msg);
+
+        int[] icons = {R.drawable.ic_arrow_back, R.drawable.ic_trash, R.drawable.ic_close};
+        int[] labels = {R.string.cancel, R.string.move_to_trash, R.string.delete_forever};
+        int[] colors = {blue, blue, red};
+        Runnable[] actions = {null, moveToTrash, deleteForever};
+        for (int i = 0; i < 3; i++) {
+            final Runnable action = actions[i];
+            TextView row = new TextView(this);
+            row.setText(labels[i]);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            row.setTextColor(colors[i]);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinHeight(dp(48));
+            row.setPadding(dp(8), 0, dp(8), 0);
+            row.setCompoundDrawablePadding(dp(16));
+            android.graphics.drawable.Drawable icon = getResources().getDrawable(icons[i], getTheme()).mutate();
+            icon.setBounds(0, 0, dp(24), dp(24));
+            icon.setTint(colors[i]);
+            row.setCompoundDrawables(icon, null, null, null);
+            row.setBackgroundResource(resolveSelectableBackground());
+            row.setOnClickListener(v -> {
+                holder[0].dismiss();
+                if (action != null) action.run();
+            });
+            box.addView(row);
+        }
+
+        holder[0] = new AlertDialog.Builder(this)
                 .setTitle(R.string.confirm_delete_title)
-                .setMessage(getString(R.string.confirm_delete_selected_message, sel.size()))
-                .setPositiveButton(R.string.delete_forever, (d, w) -> showDeleteForeverWarningForSelection(sel))
-                .setNegativeButton(R.string.cancel, null)
-                .setNeutralButton(R.string.move_to_trash, (d, w) -> {
-                    runDeleteSelectionWithProgress(sel, false);
-                })
+                .setView(box)
                 .create();
-        dialog.setOnShowListener(d -> {
-            Button deleteForever = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (deleteForever != null) deleteForever.setTextColor(0xFFD32F2F);
-        });
-        dialog.show();
+        holder[0].show();
     }
 
     private void showDeleteForeverWarningForSelection(List<File> sel) {
@@ -5030,22 +5069,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             showDeleteForeverWarningForSingle(file);
             return;
         }
-        // When buttons stack vertically the order is Positive (top) → Negative → Neutral (bottom).
-        // Desired order: Eliminar definitivamente / Cancelar / Mover a la papelera.
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.confirm_delete_title)
-                .setMessage(getString(R.string.confirm_delete_single_message, file.getName()))
-                .setPositiveButton(R.string.delete_forever, (d, w) -> showDeleteForeverWarningForSingle(file))
-                .setNegativeButton(R.string.cancel, null)
-                // Same background path as a selection: big folders must not block the UI thread.
-                .setNeutralButton(R.string.move_to_trash, (d, w) ->
-                        runDeleteSelectionWithProgress(Collections.singletonList(file), false))
-                .create();
-        dialog.setOnShowListener(d -> {
-            Button deleteForever = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (deleteForever != null) deleteForever.setTextColor(0xFFD32F2F);
-        });
-        dialog.show();
+        // Same background path as a selection: big folders must not block the UI thread.
+        showDeleteChoiceDialog(getString(R.string.confirm_delete_single_message, file.getName()),
+                () -> runDeleteSelectionWithProgress(Collections.singletonList(file), false),
+                () -> showDeleteForeverWarningForSingle(file));
     }
 
     private void showDeleteForeverWarningForSingle(File file) {
