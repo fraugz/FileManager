@@ -198,6 +198,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private int restoreOffset = 0;
     private boolean directoryLoadInProgress = false;
     private boolean searchResultsShown = false;
+    private static final long EXIT_CONFIRM_WINDOW_MS = 2000;
+    private long lastBackPressAtMs = 0;
     private int[] scrollBeforeSearch = {RecyclerView.NO_POSITION, 0};
     private final List<File> clipboardFiles = new ArrayList<>();
     private final List<IncomingSharedItem> incomingSharedItems = new ArrayList<>();
@@ -2397,7 +2399,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             else loadDirectory(entry.dir, entry.position, entry.offset);
             return;
         }
-        super.onBackPressed();
+        // At the root, with nothing left to undo: require a second tap within the window to exit.
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressAtMs < EXIT_CONFIRM_WINDOW_MS) {
+            super.onBackPressed();
+            return;
+        }
+        lastBackPressAtMs = now;
+        toast(getString(R.string.press_back_again_to_exit));
     }
 
     // ─────────────────────── ADAPTER CALLBACKS ───────────────────────

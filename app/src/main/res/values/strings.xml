@@ -4,6 +4,7 @@
     <string name="back">Back</string>
     <string name="close">Close</string>
     <string name="cancel">Cancel</string>
+    <string name="press_back_again_to_exit">Press back again to exit</string>
     <string name="delete">Delete</string>
 
     <string name="settings">Settings</string>

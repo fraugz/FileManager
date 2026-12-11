@@ -4,6 +4,7 @@
     <string name="back">Volver</string>
     <string name="close">Cerrar</string>
     <string name="cancel">Cancelar</string>
+    <string name="press_back_again_to_exit">Pulsa de nuevo atrás para salir</string>
     <string name="delete">Eliminar</string>
 
     <string name="settings">Ajustes</string>
