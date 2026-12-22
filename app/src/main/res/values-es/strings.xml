@@ -236,7 +236,7 @@
     <string name="shared_text_save_options_title">Guardar texto compartido</string>
     <string name="shared_text_name_label">Nombre del archivo</string>
     <string name="shared_text_name_hint">Ejemplo: notas_compartidas</string>
-    <string name="shared_text_type_label">Tipo de archivo (extension)</string>
+    <string name="shared_text_type_label">Tipo de archivo (extensión)</string>
     <string name="shared_text_type_hint">Ejemplo: txt, md, json</string>
     <string name="shared_text_invalid_name">Elige un nombre de archivo valido</string>
     <string name="shared_text_invalid_type">Elige una extension valida</string>
@@ -258,8 +258,6 @@
     <string name="allow_install_unknown_apps">Permite la instalación desde esta app en ajustes del sistema para continuar.</string>
     <string name="error_sharing">Error al compartir</string>
     <string name="rename_title">Renombrar</string>
-    <string name="name_field_hint">Nombre</string>
-    <string name="extension_field_hint">Extensión</string>
     <string name="renamed">Renombrado</string>
     <string name="rename_error">Error al renombrar</string>
     <string name="name_already_exists">Ya existe un elemento con ese nombre</string>

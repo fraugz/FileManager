@@ -258,8 +258,6 @@
     <string name="allow_install_unknown_apps">Allow installation from this app in system settings to continue.</string>
     <string name="error_sharing">Error sharing</string>
     <string name="rename_title">Rename</string>
-    <string name="name_field_hint">Name</string>
-    <string name="extension_field_hint">Extension</string>
     <string name="renamed">Renamed</string>
     <string name="rename_error">Error renaming</string>
     <string name="name_already_exists">An item with that name already exists</string>

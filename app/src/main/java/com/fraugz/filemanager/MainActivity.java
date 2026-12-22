@@ -4375,22 +4375,30 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         String baseName = hasExt ? currentName.substring(0, dot) : currentName;
         String extension = hasExt ? currentName.substring(dot + 1) : "";
 
-        EditText nameInput = new EditText(this);
-        nameInput.setSingleLine(true);
-        nameInput.setHint(R.string.name_field_hint);
-        nameInput.setText(baseName);
-
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
         fields.setPadding(dp(20), dp(8), dp(20), dp(4));
+
+        TextView nameLabel = new TextView(this);
+        nameLabel.setText(R.string.shared_text_name_label);
+        fields.addView(nameLabel);
+
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setText(baseName);
+
         fields.addView(nameInput, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         EditText extInput = null;
         if (splitExtension) {
+            TextView extLabel = new TextView(this);
+            extLabel.setText(R.string.shared_text_type_label);
+            extLabel.setPadding(0, dp(10), 0, 0);
+            fields.addView(extLabel);
+
             extInput = new EditText(this);
             extInput.setSingleLine(true);
-            extInput.setHint(R.string.extension_field_hint);
             extInput.setText(extension);
             fields.addView(extInput, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
