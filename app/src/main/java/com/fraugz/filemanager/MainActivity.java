@@ -5706,9 +5706,24 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void showRenameDialog(File file, boolean clearSelectionOnSuccess) {
-        // The extension has its own field, so changing it is deliberate and needs no extra warning.
         showNameDialog(R.string.rename_title, R.string.accept, file.getName(), !file.isDirectory(), n -> {
-            if (!n.equals(file.getName())) applyRename(file, n, clearSelectionOnSuccess);
+            if (n.equals(file.getName())) return;
+            String oldExt = getExtensionPart(file.getName());
+            String newExt = getExtensionPart(n);
+            if (!oldExt.isEmpty() && !oldExt.equalsIgnoreCase(newExt)) {
+                String onlyName = replaceNameKeepingOriginalExtension(n, oldExt);
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.extension_changed_title)
+                        .setMessage(R.string.extension_changed_message)
+                        .setPositiveButton(R.string.rename_name_and_extension, (d2, w2) ->
+                                applyRename(file, n, clearSelectionOnSuccess))
+                        .setNeutralButton(R.string.rename_only_name, (d2, w2) ->
+                                applyRename(file, onlyName, clearSelectionOnSuccess))
+                        .setNegativeButton(R.string.cancel, null)
+                        .show();
+            } else {
+                applyRename(file, n, clearSelectionOnSuccess);
+            }
         });
     }
 
@@ -5770,6 +5785,18 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         fileItems.add(insertIndex, replacement);
         if (adapter != null) adapter.notifyDataSetChanged();
         return true;
+    }
+
+    private String getExtensionPart(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot > 0 && dot < name.length() - 1 ? name.substring(dot + 1) : "";
+    }
+
+    private String replaceNameKeepingOriginalExtension(String typedName, String originalExt) {
+        int dot = typedName.lastIndexOf('.');
+        String base = dot > 0 ? typedName.substring(0, dot) : typedName;
+        if (originalExt == null || originalExt.isEmpty()) return base;
+        return base + "." + originalExt;
     }
 
     private void showDetails(FileItem item) {
