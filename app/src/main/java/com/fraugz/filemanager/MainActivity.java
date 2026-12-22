@@ -4380,32 +4380,26 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         nameInput.setHint(R.string.name_field_hint);
         nameInput.setText(baseName);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.BOTTOM);
-        row.setPadding(dp(20), dp(12), dp(20), dp(4));
-        row.addView(nameInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(20), dp(8), dp(20), dp(4));
+        fields.addView(nameInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         EditText extInput = null;
         if (splitExtension) {
-            TextView dotView = new TextView(this);
-            dotView.setText(".");
-            dotView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-            dotView.setTextColor(isDark ? 0xFFDDDDDD : 0xFF333333);
-            dotView.setPadding(dp(4), 0, dp(4), dp(10));
-            row.addView(dotView);
-
             extInput = new EditText(this);
             extInput.setSingleLine(true);
             extInput.setHint(R.string.extension_field_hint);
             extInput.setText(extension);
-            row.addView(extInput, new LinearLayout.LayoutParams(dp(96), ViewGroup.LayoutParams.WRAP_CONTENT));
+            fields.addView(extInput, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         final EditText extField = extInput;
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(titleRes)
-                .setView(row)
+                .setView(fields)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(confirmRes, null)
                 .create();
