@@ -2906,7 +2906,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             return;
         }
         // Folders cannot travel through a share intent, so the selection is packed into one ZIP.
-        showNameDialog(R.string.share_zip_name_title, R.string.send, defaultZipName(items), name -> {
+        showNameDialog(R.string.share_zip_name_title, R.string.send, defaultZipName(items), true, name -> {
             String zipName = name.toLowerCase(Locale.ROOT).endsWith(".zip") ? name : name + ".zip";
             zipAndShare(items, zipName);
         });
@@ -4361,37 +4361,58 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void showRenameBeforeSaveDialog(String currentName, java.util.function.Consumer<String> onConfirmed) {
-        showNameDialog(R.string.rename_before_save_title, R.string.save_here, currentName, onConfirmed);
+        showNameDialog(R.string.rename_before_save_title, R.string.save_here, currentName, true, onConfirmed);
     }
 
-    private void showNameDialog(int titleRes, int confirmRes, String currentName,
+    /**
+     * Asks for a file name in two fields, name and extension, and hands back the two joined.
+     * With splitExtension false (a folder) there is only the name field.
+     */
+    private void showNameDialog(int titleRes, int confirmRes, String currentName, boolean splitExtension,
                                 java.util.function.Consumer<String> onConfirmed) {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(dp(20), dp(12), dp(20), dp(4));
+        int dot = currentName.lastIndexOf('.');
+        boolean hasExt = splitExtension && dot > 0 && dot < currentName.length() - 1;
+        String baseName = hasExt ? currentName.substring(0, dot) : currentName;
+        String extension = hasExt ? currentName.substring(dot + 1) : "";
 
         EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
-        nameInput.setText(currentName);
-        layout.addView(nameInput);
+        nameInput.setHint(R.string.name_field_hint);
+        nameInput.setText(baseName);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.BOTTOM);
+        row.setPadding(dp(20), dp(12), dp(20), dp(4));
+        row.addView(nameInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        EditText extInput = null;
+        if (splitExtension) {
+            TextView dotView = new TextView(this);
+            dotView.setText(".");
+            dotView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+            dotView.setTextColor(isDark ? 0xFFDDDDDD : 0xFF333333);
+            dotView.setPadding(dp(4), 0, dp(4), dp(10));
+            row.addView(dotView);
+
+            extInput = new EditText(this);
+            extInput.setSingleLine(true);
+            extInput.setHint(R.string.extension_field_hint);
+            extInput.setText(extension);
+            row.addView(extInput, new LinearLayout.LayoutParams(dp(96), ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        final EditText extField = extInput;
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(titleRes)
-                .setView(layout)
+                .setView(row)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(confirmRes, null)
                 .create();
 
         dialog.setOnShowListener(d -> {
-            // Select base name (before extension) so user can type replacement immediately
-            String text = nameInput.getText().toString();
-            int dot = text.lastIndexOf('.');
-            if (dot > 0) {
-                nameInput.setSelection(0, dot);
-            } else {
-                nameInput.setSelection(0, text.length());
-            }
             nameInput.requestFocus();
+            nameInput.selectAll();
             nameInput.postDelayed(() -> {
                 android.view.inputmethod.InputMethodManager imm =
                         (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -4400,11 +4421,16 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
             Button btn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             btn.setOnClickListener(v -> {
-                String name = replaceIllegalFilenameChars(
-                        nameInput.getText() == null ? "" : nameInput.getText().toString().trim());
-                if (name.isEmpty()) {
+                String typedName = nameInput.getText() == null ? "" : nameInput.getText().toString().trim();
+                if (typedName.isEmpty()) {
                     toast(getString(R.string.shared_text_invalid_name));
                     return;
+                }
+                String name = replaceIllegalFilenameChars(typedName);
+                if (extField != null && extField.getText() != null) {
+                    String typedExt = extField.getText().toString().trim();
+                    while (typedExt.startsWith(".")) typedExt = typedExt.substring(1);
+                    if (!typedExt.isEmpty()) name += "." + replaceIllegalFilenameChars(typedExt);
                 }
                 dialog.dismiss();
                 onConfirmed.accept(name);
@@ -5678,43 +5704,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void showRenameDialog(File file, boolean clearSelectionOnSuccess) {
-        EditText et = new EditText(this);
-        String originalName = file.getName();
-        et.setText(originalName);
-        et.setSingleLine(true);
-        et.setBackgroundResource(R.drawable.bg_prompt_underline);
-        int pad = dp(8);
-        et.setPadding(0, pad, 0, pad);
-        et.setSelection(originalName.length());
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        int margin = dp(20);
-        wrap.setPadding(margin, dp(6), margin, 0);
-        wrap.addView(et, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this).setTitle(R.string.rename_title).setView(wrap)
-            .setPositiveButton(R.string.accept, (d, w) -> {
-                String n = et.getText().toString().trim();
-                if (!n.isEmpty() && !n.equals(file.getName())) {
-                    String oldExt = getExtensionPart(file.getName());
-                    String newExt = getExtensionPart(n);
-                    if (!oldExt.isEmpty() && !oldExt.equalsIgnoreCase(newExt)) {
-                        String onlyName = replaceNameKeepingOriginalExtension(n, oldExt);
-                        new AlertDialog.Builder(this)
-                                .setTitle(R.string.extension_changed_title)
-                                .setMessage(R.string.extension_changed_message)
-                                .setPositiveButton(R.string.rename_name_and_extension, (d2, w2) ->
-                                        applyRename(file, n, clearSelectionOnSuccess))
-                                .setNeutralButton(R.string.rename_only_name, (d2, w2) ->
-                                        applyRename(file, onlyName, clearSelectionOnSuccess))
-                                .setNegativeButton(R.string.cancel, null)
-                                .show();
-                    } else {
-                        applyRename(file, n, clearSelectionOnSuccess);
-                    }
-                }
-            }).setNegativeButton(R.string.cancel, null).show();
+        // The extension has its own field, so changing it is deliberate and needs no extra warning.
+        showNameDialog(R.string.rename_title, R.string.accept, file.getName(), !file.isDirectory(), n -> {
+            if (!n.equals(file.getName())) applyRename(file, n, clearSelectionOnSuccess);
+        });
     }
 
     private void applyRename(File source, String newName, boolean clearSelectionOnSuccess) {
@@ -5775,18 +5768,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         fileItems.add(insertIndex, replacement);
         if (adapter != null) adapter.notifyDataSetChanged();
         return true;
-    }
-
-    private String getExtensionPart(String name) {
-        int dot = name.lastIndexOf('.');
-        return dot > 0 && dot < name.length() - 1 ? name.substring(dot + 1) : "";
-    }
-
-    private String replaceNameKeepingOriginalExtension(String typedName, String originalExt) {
-        int dot = typedName.lastIndexOf('.');
-        String base = dot > 0 ? typedName.substring(0, dot) : typedName;
-        if (originalExt == null || originalExt.isEmpty()) return base;
-        return base + "." + originalExt;
     }
 
     private void showDetails(FileItem item) {
