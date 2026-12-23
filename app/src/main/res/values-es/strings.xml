@@ -259,7 +259,11 @@
     <string name="error_sharing">Error al compartir</string>
     <string name="rename_title">Renombrar</string>
     <string name="extension_changed_title">La extensión ha cambiado</string>
-    <string name="extension_changed_message">¿Quieres cambiar también la extensión del fichero?</string>
+    <string name="extension_changed_message">La extensión cambia de %1$s a %2$s. ¿Quieres cambiarla también o renombrar solo el nombre?</string>
+    <string name="extension_only_title">¿Cambiar la extensión?</string>
+    <string name="extension_only_message">Solo estás cambiando la extensión, de %1$s a %2$s. Es posible que el archivo no se abra bien con su aplicación habitual.</string>
+    <string name="rename_change_extension">Cambiar extensión</string>
+    <string name="no_extension">(sin extensión)</string>
     <string name="rename_name_and_extension">Nombre y extensión</string>
     <string name="rename_only_name">Solo nombre</string>
     <string name="renamed">Renombrado</string>

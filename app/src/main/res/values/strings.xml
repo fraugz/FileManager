@@ -259,7 +259,11 @@
     <string name="error_sharing">Error sharing</string>
     <string name="rename_title">Rename</string>
     <string name="extension_changed_title">The extension has changed</string>
-    <string name="extension_changed_message">Do you want to change the file extension too?</string>
+    <string name="extension_changed_message">The extension changes from %1$s to %2$s. Do you want to change it too, or rename only the name?</string>
+    <string name="extension_only_title">Change the extension?</string>
+    <string name="extension_only_message">You are only changing the extension, from %1$s to %2$s. The file may not open correctly with its usual app.</string>
+    <string name="rename_change_extension">Change extension</string>
+    <string name="no_extension">(no extension)</string>
     <string name="rename_name_and_extension">Name and extension</string>
     <string name="rename_only_name">Name only</string>
     <string name="renamed">Renamed</string>

@@ -5711,16 +5711,25 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             String oldExt = getExtensionPart(file.getName());
             String newExt = getExtensionPart(n);
             if (!oldExt.isEmpty() && !oldExt.equalsIgnoreCase(newExt)) {
-                String onlyName = replaceNameKeepingOriginalExtension(n, oldExt);
-                new AlertDialog.Builder(this)
-                        .setTitle(R.string.extension_changed_title)
-                        .setMessage(R.string.extension_changed_message)
-                        .setPositiveButton(R.string.rename_name_and_extension, (d2, w2) ->
-                                applyRename(file, n, clearSelectionOnSuccess))
-                        .setNeutralButton(R.string.rename_only_name, (d2, w2) ->
-                                applyRename(file, onlyName, clearSelectionOnSuccess))
-                        .setNegativeButton(R.string.cancel, null)
-                        .show();
+                String oldShown = "." + oldExt;
+                String newShown = newExt.isEmpty() ? getString(R.string.no_extension) : "." + newExt;
+                boolean onlyExtensionChanged = getBasePart(file.getName()).equals(getBasePart(n));
+                AlertDialog.Builder builder = new AlertDialog.Builder(this);
+                if (onlyExtensionChanged) {
+                    builder.setTitle(R.string.extension_only_title)
+                            .setMessage(getString(R.string.extension_only_message, oldShown, newShown))
+                            .setPositiveButton(R.string.rename_change_extension, (d2, w2) ->
+                                    applyRename(file, n, clearSelectionOnSuccess));
+                } else {
+                    String onlyName = replaceNameKeepingOriginalExtension(n, oldExt);
+                    builder.setTitle(R.string.extension_changed_title)
+                            .setMessage(getString(R.string.extension_changed_message, oldShown, newShown))
+                            .setPositiveButton(R.string.rename_name_and_extension, (d2, w2) ->
+                                    applyRename(file, n, clearSelectionOnSuccess))
+                            .setNeutralButton(R.string.rename_only_name, (d2, w2) ->
+                                    applyRename(file, onlyName, clearSelectionOnSuccess));
+                }
+                builder.setNegativeButton(R.string.cancel, null).show();
             } else {
                 applyRename(file, n, clearSelectionOnSuccess);
             }
@@ -5790,6 +5799,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private String getExtensionPart(String name) {
         int dot = name.lastIndexOf('.');
         return dot > 0 && dot < name.length() - 1 ? name.substring(dot + 1) : "";
+    }
+
+    private String getBasePart(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot > 0 && dot < name.length() - 1 ? name.substring(0, dot) : name;
     }
 
     private String replaceNameKeepingOriginalExtension(String typedName, String originalExt) {
