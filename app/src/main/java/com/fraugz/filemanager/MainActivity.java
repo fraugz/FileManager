@@ -2733,9 +2733,19 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     /** Three stacked choices, each with an icon: cancel, move to trash (blue), delete permanently (red). */
     private void showDeleteChoiceDialog(String message, Runnable moveToTrash, Runnable deleteForever) {
-        final AlertDialog[] holder = new AlertDialog[1];
         int blue = isDark ? 0xFF64B5F6 : 0xFF1565C0;
         int red = 0xFFD32F2F;
+        showChoiceDialog(getString(R.string.confirm_delete_title), message,
+                new int[]{R.drawable.ic_arrow_back, R.drawable.ic_trash, R.drawable.ic_close},
+                new int[]{R.string.cancel, R.string.move_to_trash, R.string.delete_forever},
+                new int[]{blue, blue, red},
+                new Runnable[]{null, moveToTrash, deleteForever});
+    }
+
+    /** Vertical list of icon + label choices; a null action just closes the dialog. */
+    private void showChoiceDialog(String title, String message, int[] icons, int[] labels,
+                                  int[] colors, Runnable[] actions) {
+        final AlertDialog[] holder = new AlertDialog[1];
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2748,11 +2758,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         msg.setPadding(dp(8), 0, dp(8), dp(12));
         box.addView(msg);
 
-        int[] icons = {R.drawable.ic_arrow_back, R.drawable.ic_trash, R.drawable.ic_close};
-        int[] labels = {R.string.cancel, R.string.move_to_trash, R.string.delete_forever};
-        int[] colors = {blue, blue, red};
-        Runnable[] actions = {null, moveToTrash, deleteForever};
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < labels.length; i++) {
             final Runnable action = actions[i];
             TextView row = new TextView(this);
             row.setText(labels[i]);
@@ -2775,7 +2781,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
 
         holder[0] = new AlertDialog.Builder(this)
-                .setTitle(R.string.confirm_delete_title)
+                .setTitle(title)
                 .setView(box)
                 .create();
         holder[0].show();
@@ -5714,22 +5720,24 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 String oldShown = "." + oldExt;
                 String newShown = newExt.isEmpty() ? getString(R.string.no_extension) : "." + newExt;
                 boolean onlyExtensionChanged = getBasePart(file.getName()).equals(getBasePart(n));
-                AlertDialog.Builder builder = new AlertDialog.Builder(this);
+                int blue = isDark ? 0xFF64B5F6 : 0xFF1565C0;
+                Runnable full = () -> applyRename(file, n, clearSelectionOnSuccess);
                 if (onlyExtensionChanged) {
-                    builder.setTitle(R.string.extension_only_title)
-                            .setMessage(getString(R.string.extension_only_message, oldShown, newShown))
-                            .setPositiveButton(R.string.rename_change_extension, (d2, w2) ->
-                                    applyRename(file, n, clearSelectionOnSuccess));
+                    showChoiceDialog(getString(R.string.extension_only_title),
+                            getString(R.string.extension_only_message, oldShown, newShown),
+                            new int[]{R.drawable.ic_arrow_back, R.drawable.ic_action_rename},
+                            new int[]{R.string.cancel, R.string.rename_change_extension},
+                            new int[]{blue, blue},
+                            new Runnable[]{null, full});
                 } else {
                     String onlyName = replaceNameKeepingOriginalExtension(n, oldExt);
-                    builder.setTitle(R.string.extension_changed_title)
-                            .setMessage(getString(R.string.extension_changed_message, oldShown, newShown))
-                            .setPositiveButton(R.string.rename_name_and_extension, (d2, w2) ->
-                                    applyRename(file, n, clearSelectionOnSuccess))
-                            .setNeutralButton(R.string.rename_only_name, (d2, w2) ->
-                                    applyRename(file, onlyName, clearSelectionOnSuccess));
+                    showChoiceDialog(getString(R.string.extension_changed_title),
+                            getString(R.string.extension_changed_message, oldShown, newShown),
+                            new int[]{R.drawable.ic_arrow_back, R.drawable.ic_action_rename, R.drawable.ic_file},
+                            new int[]{R.string.cancel, R.string.rename_only_name, R.string.rename_name_and_extension},
+                            new int[]{blue, blue, blue},
+                            new Runnable[]{null, () -> applyRename(file, onlyName, clearSelectionOnSuccess), full});
                 }
-                builder.setNegativeButton(R.string.cancel, null).show();
             } else {
                 applyRename(file, n, clearSelectionOnSuccess);
             }
