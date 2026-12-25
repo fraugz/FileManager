@@ -37,6 +37,8 @@
 
     <string name="default_apps_title">Default apps</string>
     <string name="default_apps_none">No apps saved</string>
+    <string name="show_hidden_title">Show hidden files</string>
+    <string name="show_hidden_subtitle">Files and folders whose name starts with a dot</string>
     <string name="default_apps_count">%1$d app(s) saved</string>
     <string name="default_apps_empty_message">No default opened apps have been detected yet.</string>
     <string name="clear_all">Clear all</string>

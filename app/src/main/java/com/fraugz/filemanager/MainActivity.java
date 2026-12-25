@@ -198,6 +198,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private int restoreOffset = 0;
     private boolean directoryLoadInProgress = false;
     private boolean searchResultsShown = false;
+    private Boolean hiddenShownApplied;
     private static final long EXIT_CONFIRM_WINDOW_MS = 2000;
     private long lastBackPressAtMs = 0;
     private int[] scrollBeforeSearch = {RecyclerView.NO_POSITION, 0};
@@ -288,6 +289,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     @Override
     protected void onResume() {
         super.onResume();
+        boolean showHidden = HiddenFiles.isShown(this);
+        if (hiddenShownApplied != null && hiddenShownApplied != showHidden
+                && currentDir != null && !searchResultsShown && !directoryLoadInProgress) {
+            loadDirectory(currentDir);
+        }
+        hiddenShownApplied = showHidden;
         refreshVolumes();
         handleIncomingViewIntent();
         if (sharedZipToReview != null) askWhatToDoWithSharedZip();
@@ -1467,6 +1474,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private void loadDirectoryIncrementally(File dir, int requestId) {
         try {
             File[] files = dir.listFiles();
+            final boolean showHidden = HiddenFiles.isShown(this);
             Log.d(TAG, "files=" + (files == null ? "null" : files.length));
             if (directoryLoadCancelled || requestId != directoryLoadRequestId) return;
 
@@ -1477,7 +1485,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             if (files != null) {
                 for (File f : files) {
                     if (directoryLoadCancelled || requestId != directoryLoadRequestId) return;
-                    if (f.getName().startsWith(".")) continue;
+                    if (HiddenFiles.shouldSkip(f.getName(), showHidden)) continue;
 
                     FileItem item = new FileItem(f);
                     loaded.add(item);
@@ -1812,11 +1820,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         showSearchProgress(true, getString(R.string.searching));
 
         final boolean regex = regexSearch;
+        final boolean showHiddenFiles = HiddenFiles.isShown(this);
         final File rootDir = currentDir;
         recursiveSearchThread = new Thread(() -> {
             SearchMatcher matcher = compileSearchMatcher(query, regex, requestId);
             if (matcher == null) return;
-            SearchCollector collector = new SearchCollector();
+            SearchCollector collector = new SearchCollector(showHiddenFiles);
             recursiveCollect(rootDir, matcher, collector, requestId);
             if (recursiveSearchCancelled || requestId != searchRequestId) return;
 
@@ -1843,9 +1852,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         static final long FLUSH_INTERVAL_MS = 300;
         final List<FileItem> all = new ArrayList<>();
         final List<FileItem> pending = new ArrayList<>();
+        final boolean showHidden;
         int scanned;
         long lastFlushMs = System.currentTimeMillis();
         boolean published;
+
+        SearchCollector(boolean showHidden) {
+            this.showHidden = showHidden;
+        }
     }
 
     private void recursiveCollect(File dir, SearchMatcher matcher, SearchCollector c, int requestId) {
@@ -1855,7 +1869,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         for (File f : files) {
             if (recursiveSearchCancelled || requestId != searchRequestId) return;
-            if (f.getName().startsWith(".")) continue;
+            if (HiddenFiles.shouldSkip(f.getName(), c.showHidden)) continue;
 
             c.scanned++;
             if (matcher.matches(f.getName())) {

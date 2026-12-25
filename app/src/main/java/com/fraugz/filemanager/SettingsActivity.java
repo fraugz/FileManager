@@ -106,6 +106,13 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.row_ui_scale).setOnClickListener(v -> showUiScaleDialog());
             findViewById(R.id.row_language).setOnClickListener(v -> showLanguageDialog());
         findViewById(R.id.row_default_apps).setOnClickListener(v -> showDefaultAppsDialog());
+        android.widget.Switch hiddenSwitch = findViewById(R.id.show_hidden_switch);
+        hiddenSwitch.setChecked(HiddenFiles.isShown(this));
+        findViewById(R.id.row_show_hidden).setOnClickListener(v -> {
+            boolean now = !HiddenFiles.isShown(this);
+            HiddenFiles.setShown(this, now);
+            hiddenSwitch.setChecked(now);
+        });
         findViewById(R.id.row_changelog).setOnClickListener(v -> showChangelogDialog());
         findViewById(R.id.row_version).setOnClickListener(v -> {
             String[] items = {
@@ -197,6 +204,8 @@ public class SettingsActivity extends AppCompatActivity {
         TextView uiScaleTitle = findViewById(R.id.ui_scale_title);
         TextView languageTitle = findViewById(R.id.language_title);
         TextView defaultAppsTitle = findViewById(R.id.default_apps_title);
+        TextView showHiddenTitle = findViewById(R.id.show_hidden_title);
+        TextView showHiddenSubtitle = findViewById(R.id.show_hidden_subtitle);
         TextView changelogTitle = findViewById(R.id.changelog_title);
         TextView changelogSubtitle = findViewById(R.id.changelog_subtitle);
         TextView quickGuideTitle = findViewById(R.id.quick_guide_title);
@@ -216,6 +225,8 @@ public class SettingsActivity extends AppCompatActivity {
         if (languageSubtitle != null) languageSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * scale);
         if (defaultAppsTitle != null) defaultAppsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
         if (defaultAppsSubtitle != null) defaultAppsSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * scale);
+        if (showHiddenTitle != null) showHiddenTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
+        if (showHiddenSubtitle != null) showHiddenSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * scale);
         if (changelogTitle != null) changelogTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
         if (changelogSubtitle != null) changelogSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * scale);
         if (quickGuideTitle != null) quickGuideTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
@@ -229,6 +240,7 @@ public class SettingsActivity extends AppCompatActivity {
         setSquareSize(findViewById(R.id.ui_scale_icon), dp(28f * scale));
         setSquareSize(findViewById(R.id.language_icon), dp(28f * scale));
         setSquareSize(findViewById(R.id.default_apps_icon), dp(28f * scale));
+        setSquareSize(findViewById(R.id.show_hidden_icon), dp(28f * scale));
         setSquareSize(findViewById(R.id.changelog_icon), dp(28f * scale));
         setSquareSize(findViewById(R.id.quick_guide_icon), dp(28f * scale));
         setSquareSize(findViewById(R.id.github_icon), dp(28f * scale));

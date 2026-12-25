@@ -36,6 +36,8 @@
     <string name="language_english">Inglés</string>
 
     <string name="default_apps_title">Apps por defecto</string>
+    <string name="show_hidden_title">Mostrar archivos ocultos</string>
+    <string name="show_hidden_subtitle">Archivos y carpetas cuyo nombre empieza por punto</string>
     <string name="default_apps_none">Sin apps guardadas</string>
     <string name="default_apps_count">%1$d app(s) guardada(s)</string>
     <string name="default_apps_empty_message">Aún no se han detectado apps abiertas por defecto.</string>

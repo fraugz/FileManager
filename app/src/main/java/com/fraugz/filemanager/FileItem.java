@@ -34,11 +34,12 @@ public class FileItem {
             File[] children = file.listFiles();
             int visible = 0;
             int trashed = 0;
+            boolean showHidden = context != null && HiddenFiles.isShown(context);
             if (children != null) {
                 for (File child : children) {
                     String n = child.getName();
                     if (n.startsWith(".trashed-")) trashed++;
-                    else if (!n.startsWith(".")) visible++;
+                    else if (!HiddenFiles.shouldSkip(n, showHidden)) visible++;
                 }
             }
             int localTrashed = TrashManager.countLocalTrashedInDir(context, file.getAbsolutePath());

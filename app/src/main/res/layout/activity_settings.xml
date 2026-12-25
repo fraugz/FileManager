@@ -258,6 +258,53 @@
                     android:tint="?android:attr/textColorSecondary"/>
             </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/row_show_hidden"
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/bg_settings_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp">
+                <ImageView
+                    android:id="@+id/show_hidden_icon"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginEnd="16dp"
+                    android:src="@drawable/ic_visibility"
+                    android:tint="?android:attr/textColorPrimary"/>
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        android:id="@+id/show_hidden_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/show_hidden_title"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="15sp"/>
+                    <TextView
+                        android:id="@+id/show_hidden_subtitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/show_hidden_subtitle"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:textSize="13sp"/>
+                </LinearLayout>
+                <Switch
+                    android:id="@+id/show_hidden_switch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:clickable="false"
+                    android:focusable="false"/>
+            </LinearLayout>
+
             <!-- Section: About -->
             <TextView
                 android:id="@+id/label_about"
